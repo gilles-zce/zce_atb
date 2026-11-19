@@ -177,14 +177,18 @@ class Dut:
                 # se ré-énumère sur certains resets. Après quelques échecs on
                 # tente une réouverture complète du port.
                 failures += 1
-                if failures >= 4:
+                # Ré-énumération rapide : la console USB Serial/JTAG disparaît
+                # à la coupure secteur ; rouvrir tôt perd moins des premières
+                # lignes de boot (qui restent toutefois partiellement tronquées,
+                # d'où des oracles de reprise indépendants de la console).
+                if failures >= 2:
                     self._close_log_session()
                     try:
                         self._open_log_session()
                         failures = 0
                     except Exception:
                         pass
-                time.sleep(0.5)
+                time.sleep(0.2)
                 continue
             for line in received:
                 with self._lock:
@@ -199,6 +203,18 @@ class Dut:
         """Repère à prendre AVANT l'action dont on veut observer l'effet."""
         with self._lock:
             return len(self._lines)
+
+    def console_silent_for(self, duration_s: float) -> bool:
+        """Vrai si aucune ligne console n'arrive pendant ``duration_s`` — une
+        prise alimentée publie sa télémétrie chaque seconde, le silence est
+        donc le signe qu'elle est hors tension (ou que le port a disparu)."""
+        start = self.mark()
+        deadline = time.monotonic() + duration_s
+        while time.monotonic() < deadline:
+            if self.mark() != start:
+                return False
+            time.sleep(0.1)
+        return True
 
     def log_since(self, mark: int) -> list[str]:
         with self._lock:
@@ -313,6 +329,18 @@ class Dut:
                 raise DutCliUnavailable(f"armement du mode admin refusé : CR 0x{armed.status:X}")
             self._admin_armed = True
         return self._exec(session, name, *args)
+
+    def journal_stats(self) -> tuple[int, int]:
+        """(enregistrements, capacité) du journal flash — `journal stats`
+        imprime « Journal: N/M records »."""
+        resp = self.cli("journal", "stats")
+        if not resp.ok:
+            raise AssertionError(f"journal stats : CR 0x{resp.status:X}")
+        for line in resp.data:
+            m = re.search(r"Journal:\s*(\d+)/(\d+)\s*records", line)
+            if m:
+                return int(m.group(1)), int(m.group(2))
+        raise AssertionError(f"`journal stats` illisible : {resp.data!r}")
 
     def journal_list(self, last_n: int = 20) -> list[JournalEvent]:
         """Les `last_n` derniers événements du journal flash, du plus ancien

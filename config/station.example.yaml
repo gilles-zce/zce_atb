@@ -28,8 +28,13 @@ timeouts:
 
 # Phase 2 — adresses VISA ; null = instrument absent, tests `instruments` sautés.
 instruments:
-  asr2100: null               # ex. TCPIP0::192.168.1.50::inst0::INSTR
+  asr2100: ASRL4::INSTR       # USB-CDC (VID 2184) = port COM virtuel, ici COM4 ; ou TCPIP0::…::INSTR
   npa701: null                # ex. USB0::0x0AAD::0x...::INSTR
+  asr_max_voltage_v: 270      # enveloppe du banc : toute consigne au-delà est refusée
+  asr_output_control: false   # true SEULEMENT si la prise sous test est alimentée par l'ASR
+                              # (coupures secteur §6, cycles ON/OFF) — sinon ces tests sont sautés
+  asr_nominal_voltage_v: 230
+  asr_nominal_frequency_hz: 50
 
 # Écarts admis télémétrie DUT vs référence NPA701 (phase 2).
 tolerances:

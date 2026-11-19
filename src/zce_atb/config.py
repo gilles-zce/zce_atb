@@ -52,8 +52,15 @@ class Timeouts:
 class Instruments:
     """Adresses VISA (phase 2). None = instrument absent de ce poste ;
     les tests marqués `instruments` sont alors sautés."""
-    asr2100: str | None = None          # ex. TCPIP0::192.168.1.50::inst0::INSTR
+    asr2100: str | None = None          # ex. ASRL4::INSTR (USB-CDC) ou TCPIP0::…::INSTR
     npa701: str | None = None
+    # Garde-fous ASR : enveloppe de tension du banc, et autorisation explicite
+    # de piloter la SORTIE (coupures secteur §6, cycles ON/OFF) — à n'activer
+    # que lorsque la prise sous test est effectivement alimentée par l'ASR.
+    asr_max_voltage_v: float = 270.0
+    asr_output_control: bool = False
+    asr_nominal_voltage_v: float = 230.0
+    asr_nominal_frequency_hz: float = 50.0
 
 
 @dataclass(frozen=True)

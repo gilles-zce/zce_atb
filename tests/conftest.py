@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from zce_atb.config import StationConfig, load_station
+from zce_atb.drivers.asr2100 import Asr2100
 from zce_atb.dut import Dut
 from zce_atb.harness import BenchHarness
 
@@ -35,6 +36,40 @@ def dut(station: StationConfig):
     d.open()
     yield d
     d.close()
+
+
+@pytest.fixture(scope="session")
+def asr(station: StationConfig):
+    """Source AC ASR-2100 ; sautée si le poste n'en déclare pas."""
+    if station.instruments.asr2100 is None:
+        pytest.skip("instruments.asr2100 non renseigné dans la configuration du poste")
+    source = Asr2100(station.instruments.asr2100,
+                     max_voltage_v=station.instruments.asr_max_voltage_v)
+    source.open()
+    yield source
+    source.close()
+
+
+@pytest.fixture()
+def asr_output(station: StationConfig, asr: Asr2100) -> Asr2100:
+    """L'ASR avec droit de piloter sa sortie : exige `asr_output_control`
+    (la prise sous test est alimentée par l'ASR). Laisse la sortie ON à la
+    consigne nominale en sortant, pour ne jamais abandonner la prise hors
+    tension."""
+    if not station.instruments.asr_output_control:
+        pytest.skip("instruments.asr_output_control=false : sortie ASR non pilotable sur ce poste")
+    nominal_v = station.instruments.asr_nominal_voltage_v
+    asr.configure(nominal_v, station.instruments.asr_nominal_frequency_hz)
+    if not asr.is_on():
+        asr.output(True)
+    measured = asr.measure().voltage_v
+    assert abs(measured - nominal_v) < 0.05 * nominal_v, (
+        f"sortie ASR ON mais {measured:.1f} V mesurés (consigne {nominal_v} V)")
+    yield asr
+    asr.configure(station.instruments.asr_nominal_voltage_v,
+                  station.instruments.asr_nominal_frequency_hz)
+    if not asr.is_on():
+        asr.output(True)
 
 
 @pytest.fixture()

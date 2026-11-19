@@ -53,12 +53,16 @@ src/zce_atb/
 tests/
   conftest.py            # fixtures station / dut / harness / fresh_boot
   oracles.py     # flags relais de la télémétrie, codes du topic errors, journal
+  drivers/asr2100.py   # source AC : consignes, sortie, coupure secteur, mesures (validé sur l'instrument)
+  instruments/
+    test_asr2100.py      # premier contact ASR : IDN, refus détecté, garde-fou, 230 V/50 Hz, cycle sortie
   tronc_commun/
     test_boot.py         # §2 boot et intégrité de base
     test_connectivity.py # §3 identité, broker, serveur de commandes, CNX-10
     test_errors.py       # §5 chaîne d'erreurs : MEDIUM, HIGH latché, déblocage par reset
   extensions/
     test_backend.py      # §8 set_backend : migration A→B et retour, rejet tout-ou-rien
+    test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
 ```
 
 ## Principes
@@ -122,12 +126,28 @@ journalisé — `tuya_link_set_relay` émet la trame 0x06 sans acquittement ni
 réémission. `test_defaut_high_latche_coupe_la_charge` échoue alors avec un
 message explicite ; ce n'est pas une flakiness du banc.
 
+**Phase 2 entamée le 2026-10-20 — ASR-2100** : pilote validé sur
+l'instrument (USB-CDC `ASRL4::INSTR`, 115200/LF, firmware 1.41 ; syntaxe
+du manuel ASR-2000 confrontée à la cible ; une commande refusée lève via
+`SYSTem:ERRor?`). Garde-fous de poste : `asr_max_voltage_v` (enveloppe) et
+`asr_output_control` (pilotage de la sortie autorisé seulement quand la
+prise est alimentée par l'ASR — sinon le cycle de sortie et le §6 sont
+sautés). **Validé sur cible le 2026-11-19 : 6 verts** (5 tests ASR sortie
+pilotée + §6 coupure secteur : BOOT 01, journal conservé, retour nominal).
+Le §6 vérifie son câblage avant d'attendre un boot (sortie ASR OFF →
+l'ASR mesure ~0 V et la console se tait en 3 s, sinon la prise n'est pas
+sur l'ASR et le test le dit) et ancre la reprise sur la télémétrie broker
+et le journal BLE : la console USB Serial/JTAG se ré-énumère à la remise
+sous tension et perd ses premières lignes de boot, un motif de boot
+précoce n'est pas un oracle fiable. Sur l'EM, VBUS n'est pas câblé sur ce
+port : pas d'alimentation fantôme, la coupure est un POWERON franc.
+
 À venir, dans l'ordre de la roadmap SPEC-1.1 §5 :
 
-1. fin de phase 1 : ré-énumération USB Serial/JTAG (produit EM) ;
-2. phase 2 : drivers ASR-2100 / NPA701 validés sur instruments (manuels
-   dans le dépôt de la spec, `doc/`), charge commutée, §4 télémétrie avec
-   oracle métrologique, §6 coupure secteur ;
+1. fin de phase 1 : ré-énumération USB Serial/JTAG (produit EM) — à
+   éprouver par le §6 ;
+2. phase 2 : NPA701 (manuel `doc/Remote_Control_SCPI…`), charge commutée,
+   §4 télémétrie avec oracle métrologique, seuils tension par l'ASR ;
 3. phase 3 : fixture CSMS OCPP (paquet `ocpp`), paramétrage produit/backend ;
 4. phase 4 : poste banc dédié (SBC), nightly, archivage des rapports,
    génération de la fiche d'exécution xlsx depuis les résultats.

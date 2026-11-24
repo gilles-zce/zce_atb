@@ -9,7 +9,8 @@ lan_ip: null
 
 dut:
   serial: ZCE-GE-f96dc3ee76ab4291a3   # sérial provisionné (code modèle en MAJUSCULES, D9)
-  log_port: COM19                     # console de LOGS, lecture seule (USB Serial/JTAG)
+  log_port: null                      # console de LOGS (ex. COM19), OPTIONNELLE : tout
+                                      # s'observe par BLE et MQTT ; si présente, elle enrichit
   ble_address: null                   # MAC du service CLI BLE (zce-cli) ; null = scan,
                                       # accepté seulement si une seule prise est à portée
   ble_name: zce-cli

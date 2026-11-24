@@ -39,6 +39,29 @@ def dut(station: StationConfig):
     d.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def bench_ready(station: StationConfig, dut: Dut, harness: BenchHarness) -> None:
+    """Porte d'entrée de la session : la prise doit être en ligne (télémétrie
+    reçue, connectée au serveur de commandes) et joignable en BLE AVANT le
+    premier test — sinon on le dit une fois, clairement, au lieu d'empiler
+    des erreurs test après test (vu le 2026-11-24 : prise hors ligne au
+    démarrage, 9 erreurs en cascade)."""
+    from zce_atb.harness import HarnessTimeout
+    from zce_atb.probes import wait_online
+
+    timeout = station.timeouts.broker_connect_s
+    try:
+        wait_online(harness, timeout)
+    except HarnessTimeout as exc:
+        pytest.exit(f"Prise {station.dut.serial} hors ligne au démarrage ({exc}) : alimentée ? "
+                    f"Wi-Fi ? backend d'usine = ce poste ({harness.settings.lan_ip}) ? "
+                    f"Session abandonnée.", returncode=3)
+    resp = dut.cli("version")
+    if not resp.ok:
+        pytest.exit(f"CLI BLE de {station.dut.serial} en échec au démarrage (CR 0x{resp.status:X}). "
+                    f"Session abandonnée.", returncode=3)
+
+
 @pytest.fixture(scope="session")
 def asr(station: StationConfig):
     """Source AC ASR-2100 ; sautée si le poste n'en déclare pas."""
@@ -88,19 +111,39 @@ def asr_output(station: StationConfig, asr: Asr2100) -> Asr2100:
 
 @pytest.fixture()
 def fresh_boot(dut: Dut, harness: BenchHarness, station: StationConfig) -> int:
-    """Redémarre la prise (reset logiciel) et attend qu'elle soit à nouveau
-    disponible : journal monté, websocket de commandes reconnecté, télémétrie
-    publiée. Rend le repère console pris juste avant le reset : tout ce qui
-    suit dans le log appartient à ce boot."""
+    """Redémarre la prise (reset logiciel par BLE) et attend qu'elle soit à
+    nouveau disponible — sans console : silence puis reprise de la
+    télémétrie, nouvelle connexion au serveur de commandes (sondes
+    zce_atb.probes). Rend le repère console (0 sans console) pris juste
+    avant le reset, pour les tests qui enrichissent leur diagnostic avec la
+    console quand elle existe."""
+    from zce_atb.probes import wait_reboot
+
     harness.clear()
     mark = dut.mark()
     dut.reset()
-    dut.wait_for_log(r"event_journal: mounted on 'journal'",
-                     since=mark, timeout=station.timeouts.boot_s)
-    # Disponible = reconnectée au serveur de commandes APRÈS le repère (le
-    # websocket d'avant le reboot reste un moment dans la liste des clients,
-    # une commande envoyée trop tôt y part sans être reçue) et publiant.
-    dut.wait_for_log(r"Websocket connected", since=mark,
-                     timeout=station.timeouts.broker_connect_s)
-    harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
+    wait_reboot(harness, timeout=station.timeouts.boot_s + station.timeouts.broker_connect_s)
     return mark
+
+
+BOOT_SETTLE_S = 3.0       # rafale ON/DP101/query du firmware EM vers le MCU Tuya au boot
+
+
+@pytest.fixture()
+def relay_known_open(dut: Dut, station: StationConfig, harness: BenchHarness, fresh_boot):
+    """État de départ connu après un boot : relais ouvert, vérifié en
+    télémétrie, une fois la liaison métrologie posée (sur l'EM, une commande
+    talonnant la rafale de restauration du MCU au boot est perdue). Relais
+    remis ouvert en sortant pour ne jamais laisser la charge alimentée ni
+    une commande ON persistée."""
+    import time
+
+    from zce_atb.probes import set_relay
+
+    time.sleep(BOOT_SETTLE_S)
+    set_relay(harness, station, on=False)
+    yield
+    try:
+        harness.send_command({"cmd": "relay", "value": 0}, timeout=station.timeouts.command_ack_s)
+    except Exception:  # noqa: BLE001 — nettoyage best effort
+        pass

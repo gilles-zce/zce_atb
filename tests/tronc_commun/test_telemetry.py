@@ -27,32 +27,26 @@ import pytest
 
 from zce_atb.harness import HarnessTimeout
 from zce_atb.oracles import last_event, relay_closed, relay_open
+from zce_atb.probes import set_relay
 
 pytestmark = [pytest.mark.tronc_commun, pytest.mark.instruments]
 
-BOOT_SETTLE_S = 3.0       # rafale ON/DP101/query du firmware vers le MCU au boot
 SETTLE_S = 3.0            # télémétrie chaque seconde, métrologie Tuya ~1 s de latence
 APPLY_TIMEOUT_S = 15.0    # DP16 suit en ~1 s quand la commande est appliquée
 MIN_LOAD_CURRENT_A = 0.5  # en dessous, la charge n'est pas branchée
+LOAD_SEEN_TIMEOUT_S = 30.0  # EM : rapports V/I/P du MCU Tuya par rafales (~10 s)
 
 
 def _relay(harness, dut, station, on: bool) -> dict:
-    """Commande relais vérifiée : console « Relay command », puis trame
-    télémétrie reflétant l'état. Sans effet dans le délai = commande non
-    appliquée par la métrologie (DP16 inchangé), nommée comme telle."""
-    mark = dut.mark()
-    harness.clear("telemetry")
-    harness.send_command({"cmd": "relay", "value": 1 if on else 0},
-                         timeout=station.timeouts.command_ack_s)
-    dut.wait_for_log(r"Relay command: " + ("ON" if on else "OFF"), since=mark, timeout=5)
-    predicate = relay_closed if on else relay_open
+    """Commande relais vérifiée dans la télémétrie. Sans effet dans le délai
+    = commande non appliquée par la métrologie (EM : DP16 inchangé), nommée
+    comme telle."""
     try:
-        return harness.wait_for("telemetry", predicate=predicate, timeout=APPLY_TIMEOUT_S)
+        return set_relay(harness, station, on, timeout=APPLY_TIMEOUT_S)
     except HarnessTimeout:
         last = harness.wait_for("telemetry", timeout=5)
-        pytest.fail(f"relay {'ON' if on else 'OFF'} reçu par la prise mais relais inchangé "
-                    f"{APPLY_TIMEOUT_S:g} s plus tard (flags={last['flags']}) : commande non "
-                    f"appliquée par le MCU Tuya (DP16, trame 0x06 sans acquittement)")
+        pytest.fail(f"relay {'ON' if on else 'OFF'} ré-émis sans effet (flags={last['flags']}) : "
+                    f"commande non appliquée par le MCU Tuya (DP16, trame 0x06 sans acquittement)")
 
 
 def _fresh_frame(harness, predicate, timeout: float = 15.0) -> dict:
@@ -61,20 +55,6 @@ def _fresh_frame(harness, predicate, timeout: float = 15.0) -> dict:
     time.sleep(SETTLE_S)
     harness.clear("telemetry")
     return harness.wait_for("telemetry", predicate=predicate, timeout=timeout)
-
-
-@pytest.fixture()
-def relay_known_open(dut, station, harness, fresh_boot):
-    """État de départ connu : relais ouvert, vérifié en télémétrie, après
-    que la liaison MCU s'est posée ; relais remis ouvert en sortant pour ne
-    pas laisser la charge alimentée ni une commande ON persistée."""
-    time.sleep(BOOT_SETTLE_S)
-    _relay(harness, dut, station, on=False)
-    yield
-    try:
-        harness.send_command({"cmd": "relay", "value": 0}, timeout=station.timeouts.command_ack_s)
-    except Exception:  # noqa: BLE001 — nettoyage best effort
-        pass
 
 
 def test_relais_on_off_journal(dut, station, harness, relay_known_open):
@@ -94,12 +74,24 @@ def test_telemetrie_sous_charge_contre_npa(dut, station, harness, npa, asr_outpu
     nominale, trame conforme (CRC valide), facteur de puissance résistif."""
     tol = station.tolerances
     _relay(harness, dut, station, on=True)
-    frame = _fresh_frame(harness, relay_closed)
     ref = npa.measure()
     assert ref.has_signal, "le NPA ne voit aucune tension relais fermé : câblage NPA ↔ sortie prise ?"
     assert ref.current_a >= MIN_LOAD_CURRENT_A, (
         f"courant NPA {ref.current_a:.3f} A : charge non branchée (210 Ω ≈ 1,1 A attendu) ; "
         f"lecture brute : {ref}")
+    # La métrologie de la prise voit la charge avec retard (EM : rafales de
+    # rapports du MCU Tuya toutes les ~10 s) : on attend la trame où elle la
+    # voit, et on n'échoue que si elle ne la voit jamais.
+    try:
+        frame = harness.wait_for("telemetry", predicate=lambda f: relay_closed(f)
+                                 and f["current_A"] >= MIN_LOAD_CURRENT_A, timeout=LOAD_SEEN_TIMEOUT_S)
+    except HarnessTimeout:
+        last = harness.wait_for("telemetry", timeout=5)
+        pytest.fail(f"la prise ne voit pas la charge {LOAD_SEEN_TIMEOUT_S:g} s après la fermeture "
+                    f"(télémétrie I={last['current_A']} A P={last['power_W']} W) alors que le NPA "
+                    f"mesure {ref.current_a:.3f} A / {abs(ref.power_w):.0f} W : canal courant de "
+                    f"la prise hors service (GE : STPM32 Irms ≈ 0 ; EM : MCU Tuya muet)")
+    ref = npa.measure()                   # relecture synchrone de la trame retenue
     # Le signe de P est une convention du circuit de mesure (manuel NPA §4 :
     # COM est la masse commune, le shunt interne est entre A et COM) et, sur
     # ce firmware, CHANnel:ACQuisition:CURRent:INVert ne le change pas dans

@@ -21,8 +21,11 @@ Le banc est une **intégration de briques internes existantes** :
   `C:\workspace\test_env\em_mqtt` (chemins relatifs du `pyproject.toml`) ;
 - une prise **provisionnée** (PKI de test, `prodid` + `provision/root_ca`),
   cf. plan de smoke test, préambule ;
-- un adaptateur **Bluetooth** sur le poste : la CLI usine passe par BLE
-  (service `zce-cli`), la console série (ex. COM19) ne porte que les logs ;
+- un adaptateur **Bluetooth** sur le poste : la CLI usine et le journal
+  passent par BLE (service `zce-cli`) ; la console série (`log_port`) est
+  **optionnelle** — tout s'observe par BLE et MQTT (`zce_atb.probes`), une
+  prise fermée n'a pas de console ; si elle est présente, elle enrichit
+  seulement les diagnostics (backtrace, chemin de reconnexion) ;
 - port 1883 libre : **arrêter l'application em-mqtt (GUI)** pendant une
   passe pytest — le harnais fournit son propre broker/observateur/serveur
   de commandes — et penser au mosquitto WSL relayé par wslrelay. Le
@@ -156,6 +159,21 @@ NPA vu se ré-énumérer en cours de session).
 1,07 A / 246 W mesurés au NPA, la métrologie STPM32 lit Irms 12–17 mA et
 `delta energy 0` (tension juste à 229,9 V) — canal courant hors service,
 §4.2 rouge à bon droit. À rapprocher des écarts matériels STPM32 en cours.
+
+**Banc sans console, validé sur cible le 2026-11-24** (Wattel EM, 27 tests,
+~8 min) : 25 verts, §5.4 sauté (AP pilotable), §5.2 rouge pour une raison
+produit — sur défaut HIGH latché, la trame Tuya 0x06 d'ouverture du relais
+(une seule, sans acquittement) se perd par intermittence et la charge
+n'est pas coupée ; le test ne réessaie pas à la place du firmware, c'est
+la coupure qu'il vérifie. Mécanique : `zce_atb/probes.py` (reboot =
+silence puis reprise de la télémétrie + nouvelle connexion au serveur de
+commandes ; `set_relay` réémet une commande de mise en état perdue),
+serveur de commandes qui ferme les connexions précédentes à chaque
+nouvelle (banc mono-prise, pas de ping : sinon des connexions zombies
+captent les commandes), porte de session `bench_ready`, reconnexion BLE
+et réouverture des ports USB des instruments sur erreur de transport,
+§8 confirmé par `backend show` après reboot (le firmware n'acquitte pas
+set_backend ; délai de persistance avant le reset).
 
 À venir, dans l'ordre de la roadmap SPEC-1.1 §5 :
 

@@ -27,7 +27,7 @@ class StationConfigError(RuntimeError):
 @dataclass(frozen=True)
 class DutConfig:
     serial: str                 # ex. ZCE-GE-f96dc3ee76ab4291a3 (modèle en majuscules, D9)
-    log_port: str               # console de LOGS (lecture seule), ex. COM19 (USB Serial/JTAG)
+    log_port: str | None = None # console de LOGS optionnelle (ex. COM19) ; None = banc sans console
     ble_address: str | None = None   # MAC du service CLI BLE ; None = scan par ble_name
     ble_name: str = "zce-cli"        # nom annoncé par le service CLI (production_bench)
     baudrate: int = 115200

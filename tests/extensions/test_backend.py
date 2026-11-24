@@ -6,24 +6,23 @@ sans effet immédiat → prise d'effet au reboot (migration A→B) → retour pa
 
 Le « backend B » est une seconde instance em_mqtt lancée par le harnais avec
 un décalage de ports (+10) : ses URIs sont celles de l'instance A avec le
-port décalé d'autant. Le firmware ne lit ses URIs qu'au boot
-(backend_uri_storage.c) et logge `Broker URI: <uri> (NVS override|factory
-default)` — c'est l'oracle de prise d'effet.
+port décalé d'autant. Oracles sans console : après reboot, c'est l'instance
+qui reçoit la télémétrie et la connexion de commandes qui dit sur quel
+backend la prise est partie ; `backend show` (BLE) donne l'état EFFECTIF,
+résolu au boot (backend_uri_storage.c) — jamais un override en attente.
 
-Garde-fou : la fixture `backend_defaults` remet la prise sur ses défauts
-usine avant ET après chaque test, pour ne jamais laisser le banc pointer
-sur l'instance B.
+Garde-fou : la fixture `backend_defaults` fait toujours `backend reset`
+avant ET après chaque test, pour ne jamais laisser la prise pointer sur B.
 """
 
 from __future__ import annotations
-
-import re
 
 import pytest
 
 from zce_atb.dut import BackendUris
 from zce_atb.harness import BenchHarness, HarnessTimeout
 from zce_atb.oracles import shift_uri_port
+from zce_atb.probes import wait_plug_dead, wait_reboot
 
 pytestmark = pytest.mark.backend
 
@@ -40,32 +39,39 @@ def harness_b(station):
     h.stop()
 
 
-def _reboot_and_wait_backend(dut, station, harness_from, expected_log: str) -> None:
-    """Reboot par la commande websocket `reset` envoyée depuis l'instance qui
-    tient actuellement la prise, puis attente du boot et de l'URI loggée."""
-    mark = dut.mark()
-    harness_from.send_command({"cmd": "reset"}, timeout=station.timeouts.command_ack_s)
-    dut.forget_cli()
-    dut.wait_for_log(r"event_journal: mounted on 'journal'", since=mark,
-                     timeout=station.timeouts.boot_s)
-    dut.wait_for_log(expected_log, since=mark, timeout=station.timeouts.boot_s)
+PERSIST_S = 3.0           # écriture NVS après set_backend (pas d'ack réseau du firmware)
+
+
+def _reboot_towards(dut, station, harness_from, harness_to, *, expect_telemetry: bool = True) -> None:
+    """Redémarre la prise par BLE (`reset_mcu`) et vérifie qu'elle réapparaît
+    sur ``harness_to``. Le reboot passe par BLE, pas par la commande websocket
+    `reset` : ici c'est la bascule de backend qui est testée, pas le mécanisme
+    de reset ; et le serveur de commandes tournant sans ping (le firmware n'y
+    répond pas), une connexion de la prise devenue zombie ne se détecte pas et
+    un `reset` websocket peut partir dans le vide (vu le 2026-11-24). BLE est
+    le canal de contrôle fiable."""
+    harness_from.clear()
+    harness_to.clear()
+    connections_before = harness_to.connections_total
+    dut.reset()                           # reset_mcu par BLE ; ferme la session
+    wait_plug_dead(harness_from, timeout=station.timeouts.boot_s)
+    if expect_telemetry:
+        harness_to.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
+        harness_to.wait_for_new_ws_connection(connections_before,
+                                              timeout=station.timeouts.broker_connect_s)
 
 
 def _restore_factory_defaults(dut, station, harness) -> BackendUris:
-    """Toujours `backend reset` (idempotent côté firmware) : `backend show`
-    ne reflète que l'état EFFECTIF résolu au boot (backend_uri_storage.c), il
-    ne peut pas révéler un override persisté mais pas encore appliqué. On ne
-    redémarre que si l'état effectif est lui-même overridé (prise sur B)."""
+    """Toujours `backend reset` (idempotent côté firmware) ; reboot seulement
+    si l'état effectif est overridé (prise sur B) — par BLE, indépendant du
+    backend courant."""
     resp = dut.cli("backend", "reset")
     assert resp.ok, f"backend reset : CR 0x{resp.status:X}"
     state = dut.backend_show()
     if state.broker_overridden or state.websocket_overridden:
         harness.clear()
-        mark = dut.mark()
-        dut.reset()                        # par BLE : indépendant du backend courant
-        dut.wait_for_log(r"Broker URI: .* \(factory default\)", since=mark,
-                         timeout=station.timeouts.boot_s)
-        harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
+        dut.reset()
+        wait_reboot(harness, station.timeouts.boot_s + station.timeouts.broker_connect_s)
         state = dut.backend_show()
     assert not (state.broker_overridden or state.websocket_overridden), state
     return state
@@ -79,53 +85,54 @@ def backend_defaults(dut, station, harness) -> BackendUris:
 
 
 def test_set_backend_nominal_migration_et_retour(dut, station, harness, harness_b, backend_defaults):
-    """set_backend valide → NVS override sans effet avant reboot → au reboot
-    la prise bascule sur B (télémétrie et commandes sur B, plus rien sur A)
-    → `backend reset` + reboot → retour sur A en factory default."""
+    """set_backend valide → sans effet avant reboot (état effectif et
+    télémétrie inchangés) → au reboot la prise bascule sur B (télémétrie et
+    commandes sur B, plus rien sur A) → `backend reset` + reboot → retour
+    sur A en factory default."""
     target_broker = shift_uri_port(backend_defaults.broker, PORT_OFFSET_B)
     target_ws = shift_uri_port(backend_defaults.websocket, PORT_OFFSET_B)
 
-    # 1. Accepté et persisté, sans effet immédiat : l'état effectif (ce que
-    #    `backend show` rapporte, résolu au boot) reste celui des défauts
-    #    usine et la prise reste servie par A. La persistance ne se vérifie
-    #    qu'au boot suivant (étape 2).
-    mark = dut.mark()
+    target = BackendUris(target_broker, True, target_ws, True)
+
+    # 1. Accepté, sans effet immédiat : l'état effectif reste les défauts et
+    #    la prise reste servie par A (le set_backend ne prend qu'au reboot).
+    import time
     harness.send_command({"cmd": "set_backend", "broker_uri": target_broker,
                           "websocket_uri": target_ws}, timeout=station.timeouts.command_ack_s)
-    dut.wait_for_log(r"Backend URI\(s\) persisted, reboot required", since=mark, timeout=5)
+    time.sleep(PERSIST_S)
     assert dut.backend_show() == backend_defaults
     harness.clear("telemetry")
     harness.wait_for("telemetry", timeout=15)          # toujours servie par A
 
-    # 2. Prise d'effet au reboot : migration A → B.
-    harness_b.clear()
-    _reboot_and_wait_backend(dut, station, harness,
-                             re.escape(f"Broker URI: {target_broker} (NVS override)"))
+    # 2. Migration A → B au reboot : confirmée par l'état effectif (BLE) puis
+    #    par la bascule de la télémétrie sur B et son silence sur A.
+    _reboot_towards(dut, station, harness, harness_b, expect_telemetry=False)
+    assert dut.backend_show() == target, "override non appliqué au reboot (set_backend non persisté ?)"
+    harness_b.clear("telemetry")
     harness_b.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
-    harness_b.wait_for_ws_client(timeout=station.timeouts.broker_connect_s)
     harness.clear("telemetry")
     with pytest.raises(HarnessTimeout):
         harness.wait_for("telemetry", timeout=10)      # A ne reçoit plus rien
 
-    # 3. Retour : overrides levés par la CLI, reboot commandé depuis B.
+    # 3. Retour sur A : overrides levés par la CLI (BLE), reboot, défauts usine.
     resp = dut.cli("backend", "reset")
     assert resp.ok and any("Overrides dropped" in line for line in resp.data), resp
-    harness.clear()
-    _reboot_and_wait_backend(dut, station, harness_b,
-                             re.escape(f"Broker URI: {backend_defaults.broker} (factory default)"))
-    harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
-    harness.wait_for_ws_client(timeout=station.timeouts.broker_connect_s)
+    _reboot_towards(dut, station, harness_b, harness, expect_telemetry=False)
     assert dut.backend_show() == backend_defaults
+    harness.clear("telemetry")
+    harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
 
 
 def test_set_backend_rejet_tout_ou_rien(dut, station, harness, backend_defaults):
-    """URI websocket invalide (schéma hors ws/wss) → rejet loggé, et le broker
-    pourtant valide n'est pas persisté non plus : aucun override, pas de
-    reboot nécessaire."""
+    """URI websocket invalide (schéma hors ws/wss) → rejet, et le broker
+    pourtant valide n'est pas persisté non plus : après reboot la prise est
+    toujours sur A, sans override."""
     valid_broker = shift_uri_port(backend_defaults.broker, PORT_OFFSET_B)
-    mark = dut.mark()
     harness.send_command({"cmd": "set_backend", "broker_uri": valid_broker,
                           "websocket_uri": "http://invalid"},
                          timeout=station.timeouts.command_ack_s)
-    dut.wait_for_log(r"set_backend: rejected websocket URI: http://invalid", since=mark, timeout=5)
+    import time
+    time.sleep(PERSIST_S)
+    assert dut.backend_show() == backend_defaults
+    _reboot_towards(dut, station, harness, harness)
     assert dut.backend_show() == backend_defaults

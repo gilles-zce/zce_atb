@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass
 
 _REOPEN_DELAY_S = 1.0
+_OPEN_ATTEMPTS = 3
+_OPEN_RETRY_DELAY_S = 2.0
 
 
 def _is_link_error(exc: Exception) -> bool:
@@ -82,7 +84,20 @@ class Npa701:
         kwargs = {"read_termination": "\n", "write_termination": "\n", "timeout": self._timeout_ms}
         if self._resource.upper().startswith("ASRL"):
             kwargs["baud_rate"] = self._baud_rate
-        self._inst = rm.open_resource(self._resource, **kwargs)
+        last_error: Exception | None = None
+        for attempt in range(_OPEN_ATTEMPTS):
+            try:
+                self._inst = rm.open_resource(self._resource, **kwargs)
+                break
+            except Exception as exc:  # noqa: BLE001 — VCP en vrac (erreur 31), on réessaie
+                last_error = exc
+                self._inst = None
+                time.sleep(_OPEN_RETRY_DELAY_S * (attempt + 1))
+        if self._inst is None:
+            raise NpaError(
+                f"{self._resource} ne s'ouvre pas après {_OPEN_ATTEMPTS} essais : {last_error} — "
+                f"le port COM virtuel du NPA est resté dans un état mort (débrancher/rebrancher "
+                f"son USB, ou passer par son interface LAN : TCPIP::<ip>::5025::SOCKET)")
         idn = self._inst.query("*IDN?").strip()
         if "NPA" not in idn:
             raise NpaError(f"{self._resource} n'est pas un NPA : {idn!r}")

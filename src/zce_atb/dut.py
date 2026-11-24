@@ -100,10 +100,23 @@ class DutCliUnavailable(AssertionError):
     """La CLI BLE n'a pas pu être (re)connectée dans le délai imparti."""
 
 
+class ConsoleUnavailable(RuntimeError):
+    """Ce poste n'a pas de console série : utiliser les sondes BLE/MQTT
+    (zce_atb.probes) — une prise fermée n'a pas de console."""
+
+
 # Reconnexion BLE : la pile WinRT bloque sur une connexion vers une adresse
 # qui n'est pas (encore) annoncée, et une tentative expirée laisse un état en
 # suspens qui fait expirer les suivantes. D'où : scan de l'annonce d'abord,
 # connexion seulement si la prise est vue, client en échec déconnecté.
+def _is_ble_link_error(exc: Exception) -> bool:
+    """Lien GATT mort (écriture annulée, déconnexion, futur expiré) — par
+    opposition à une erreur de protocole CLI que l'on ne masque pas."""
+    name = type(exc).__name__
+    return (isinstance(exc, OSError) or name in ("BleakError", "BleakDeviceNotFoundError",
+                                                  "TimeoutError", "CancelledError"))
+
+
 _BLE_SCAN_TIMEOUT_S = 8.0
 _BLE_CONNECT_TIMEOUT_S = 10.0
 _BLE_RETRY_PAUSE_S = 2.0
@@ -130,7 +143,13 @@ class Dut:
 
     # -- cycle de vie --------------------------------------------------------
 
+    @property
+    def has_console(self) -> bool:
+        return self._cfg.log_port is not None
+
     def open(self) -> None:
+        if not self.has_console:
+            return
         self._log_dir.mkdir(parents=True, exist_ok=True)
         stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         self._logfile = (self._log_dir / f"{stamp}-{self._cfg.serial}-console.log").open(
@@ -200,7 +219,8 @@ class Dut:
             time.sleep(0.02)
 
     def mark(self) -> int:
-        """Repère à prendre AVANT l'action dont on veut observer l'effet."""
+        """Repère à prendre AVANT l'action dont on veut observer l'effet
+        (0 sans console : les sondes BLE/MQTT n'en ont pas besoin)."""
         with self._lock:
             return len(self._lines)
 
@@ -208,6 +228,8 @@ class Dut:
         """Vrai si aucune ligne console n'arrive pendant ``duration_s`` — une
         prise alimentée publie sa télémétrie chaque seconde, le silence est
         donc le signe qu'elle est hors tension (ou que le port a disparu)."""
+        if not self.has_console:
+            raise ConsoleUnavailable("pas de console : utiliser probes.plug_silent_for")
         start = self.mark()
         deadline = time.monotonic() + duration_s
         while time.monotonic() < deadline:
@@ -224,6 +246,8 @@ class Dut:
                      timeout: float = 30.0) -> str:
         """Attend (regex) une ligne console à partir du repère ``since`` ;
         rend la ligne trouvée, lève DutLogTimeout sinon."""
+        if not self.has_console:
+            raise ConsoleUnavailable(f"pas de console pour attendre {pattern!r}")
         rx = re.compile(pattern)
         cursor = self.mark() if since is None else since
         deadline = time.monotonic() + timeout
@@ -299,6 +323,7 @@ class Dut:
             f"{len(attempts)} tentative(s) : {attempts[-3:]}")
 
     def _close_ble(self) -> None:
+        self._admin_armed = False          # le mode admin ne survit pas à la session
         if self._ble_session is not None:
             try:
                 self._ble_session.close()
@@ -310,11 +335,27 @@ class Dut:
         session.poll()                      # purge le bruit d'avant la commande
         return CliExecutor(session, profile=self._cfg.cli_profile).execute(name, *args)
 
+    def _exec_reconnecting(self, name: str, *args: str,
+                           connect_timeout_s: float = _BLE_RECONNECT_WINDOW_S) -> CliResponse:
+        """Exécute, et si le lien GATT s'avère mort (la prise ferme un lien
+        BLE inactif alors que WinRT le croit encore connecté : WinError
+        -2147023673 à l'écriture, vu le 2026-11-24), rouvre la session et
+        rejoue la commande une fois. Les erreurs de protocole (timeout CLI,
+        usage) remontent telles quelles."""
+        try:
+            return self._exec(self._ensure_cli(connect_timeout_s), name, *args)
+        except Exception as exc:  # noqa: BLE001 — filtré ci-dessous
+            if not _is_ble_link_error(exc):
+                raise
+            self._close_ble()
+            self._admin_armed = False
+            return self._exec(self._ensure_cli(connect_timeout_s), name, *args)
+
     def cli(self, name: str, *args: str,
             connect_timeout_s: float = _BLE_RECONNECT_WINDOW_S) -> CliResponse:
         """Une commande CLI validée par le catalogue, réponse assemblée
         (CliTimeoutError au-delà du budget du catalogue)."""
-        return self._exec(self._ensure_cli(connect_timeout_s), name, *args)
+        return self._exec_reconnecting(name, *args, connect_timeout_s=connect_timeout_s)
 
     def cli_admin(self, name: str, *args: str,
                   connect_timeout_s: float = _BLE_RECONNECT_WINDOW_S) -> CliResponse:
@@ -322,13 +363,16 @@ class Dut:
         arme le mode admin du firmware si besoin (`help admin_mode <code>`,
         cli.c — seul le nombre d'arguments est vérifié ; l'état retombe au
         boot, d'où le réarmement à chaque nouvelle session BLE)."""
-        session = self._ensure_cli(connect_timeout_s)
+        # (Re)connecter d'abord : une nouvelle session remet le drapeau à zéro,
+        # le consulter avant serait raisonner sur la session d'avant le reboot.
+        self._ensure_cli(connect_timeout_s)
         if not self._admin_armed:
-            armed = self._exec(session, "help", "admin_mode", "1")
+            armed = self._exec_reconnecting("help", "admin_mode", "1",
+                                            connect_timeout_s=connect_timeout_s)
             if not armed.ok:
                 raise DutCliUnavailable(f"armement du mode admin refusé : CR 0x{armed.status:X}")
             self._admin_armed = True
-        return self._exec(session, name, *args)
+        return self._exec_reconnecting(name, *args, connect_timeout_s=connect_timeout_s)
 
     def journal_stats(self) -> tuple[int, int]:
         """(enregistrements, capacité) du journal flash — `journal stats`

@@ -9,9 +9,8 @@ défaut de câblage du banc, pas du firmware.
 Après la coupure : BOOT cause 01 (POWERON), journal conservé (compte non
 réinitialisé, événements antérieurs toujours listés), identité et backend
 intacts, retour nominal sans intervention (Wi-Fi, broker, websocket).
-
-La console de la prise (USB Serial/JTAG) disparaît pendant la coupure : le
-lecteur de `Dut` rouvre le port de lui-même.
+Oracles sans console : télémétrie (silence pendant la coupure, reprise
+après), connexion de commandes, journal et `backend show` par BLE.
 """
 
 from __future__ import annotations
@@ -20,16 +19,17 @@ import time
 
 import pytest
 
+from zce_atb.harness import HarnessTimeout
 from zce_atb.oracles import last_event
+from zce_atb.probes import DEAD_SILENCE_S, plug_silent_for
 
 pytestmark = [pytest.mark.instruments, pytest.mark.tronc_commun]
 
 MAINS_OFF_S = 5.0
 ASR_OFF_SETTLE_S = 2.0      # l'ASR mesure ~0 V peu après OUTPut OFF
-PLUG_SILENCE_S = 3.0        # télémétrie chaque seconde : 3 s muettes = hors tension
 
 
-def _assert_plug_powered_by_asr(dut, asr, nominal_v: float, plug_frame: dict) -> None:
+def _assert_plug_powered_by_asr(asr, nominal_v: float, plug_frame: dict) -> None:
     """Précondition : la tension vue par la prise est celle de l'ASR."""
     asr_v = asr.measure().voltage_v
     plug_v = plug_frame["voltage_V"]
@@ -40,9 +40,8 @@ def _assert_plug_powered_by_asr(dut, asr, nominal_v: float, plug_frame: dict) ->
 
 def test_persistance_apres_coupure_secteur(dut, station, harness, asr_output, fresh_boot):
     nominal_v = station.instruments.asr_nominal_voltage_v
-    harness.wait_for_ws_client(timeout=station.timeouts.broker_connect_s)
     frame = harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
-    _assert_plug_powered_by_asr(dut, asr_output, nominal_v, frame)
+    _assert_plug_powered_by_asr(asr_output, nominal_v, frame)
 
     # Référence après un reset logiciel : état du journal et un événement
     # ancien qui doit survivre.
@@ -52,28 +51,23 @@ def test_persistance_apres_coupure_secteur(dut, station, harness, asr_output, fr
     backend_before = dut.backend_show()
 
     harness.clear()
-    mark = dut.mark()
+    connections_before = harness.connections_total
     asr_output.output(False)
     dut.forget_cli()                                  # la session BLE va tomber
     time.sleep(ASR_OFF_SETTLE_S)
     asr_v = asr_output.measure().voltage_v
     assert asr_v < 10.0, f"sortie ASR OFF mais {asr_v:.1f} V mesurés"
-    if not dut.console_silent_for(PLUG_SILENCE_S):
+    if not plug_silent_for(harness, DEAD_SILENCE_S):
         asr_output.output(True)
         pytest.fail("la prise continue de publier sortie ASR coupée : elle n'est pas "
                     "alimentée par la sortie de l'ASR (câblage du banc), §6 non jouable")
-    time.sleep(max(0.0, MAINS_OFF_S - ASR_OFF_SETTLE_S - PLUG_SILENCE_S))
+    time.sleep(max(0.0, MAINS_OFF_S - ASR_OFF_SETTLE_S - DEAD_SILENCE_S))
     asr_output.output(True)
 
-    # Reprise ancrée sur des oracles INDÉPENDANTS de la console : à la remise
-    # sous tension, le port USB Serial/JTAG se ré-énumère et perd/tronque ses
-    # toutes premières lignes de boot (vu le 2026-11-19 : « event_journal:
-    # mounted » émis mais jamais capté). La télémétrie qui redémarre côté
-    # broker prouve que la prise a rebooté et s'est reconnectée seule ; la
-    # cause du reset se lit ensuite dans le journal par BLE.
+    # Reprise : télémétrie et connexion de commandes, sans intervention.
     harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
-    harness.wait_for_ws_client(timeout=station.timeouts.broker_connect_s)
-    assert not dut.console_silent_for(2.0), "console toujours muette après la reprise"
+    harness.wait_for_new_ws_connection(connections_before,
+                                       timeout=station.timeouts.broker_connect_s)
 
     # BOOT cause 01 = POWERON (03 serait un reset logiciel, 0x0F un brownout).
     boot = last_event(dut.journal_list(5), "BOOT")

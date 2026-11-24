@@ -43,6 +43,24 @@ class _CommandServer(CommandServer):
     la diffusion d'em_mqtt lèverait au premier envoi raté, avant d'atteindre
     la connexion vivante. Ici on écarte les morts et on compte les délivrés."""
 
+    connections_total = 0      # connexions acceptées depuis le démarrage
+
+    async def handle_client(self, websocket) -> None:
+        self.connections_total += 1
+        # Banc mono-prise : une nouvelle connexion rend les précédentes
+        # obsolètes. La prise ne ferme pas proprement en rebootant (pas de
+        # FIN) et, le serveur tournant sans ping — le firmware n'y répond
+        # pas —, ces connexions mortes resteraient indéfiniment dans la liste
+        # et capteraient les commandes (set_backend, relay…) sans les
+        # délivrer. On les ferme pour que broadcast vise toujours le lien vivant.
+        for stale in [c for c in self._clients if c is not websocket]:
+            self._clients.discard(stale)
+            try:
+                await stale.close()
+            except Exception:  # noqa: BLE001 — socket déjà mort
+                pass
+        await super().handle_client(websocket)
+
     async def broadcast(self, command: dict) -> int:
         payload = json.dumps(command)
         delivered = 0
@@ -182,7 +200,8 @@ class BenchHarness:
         """Purge les messages déjà reçus (tous les kinds par défaut) —
         à faire avant l'action observée, comme ``Dut.mark()``."""
         with self._queues_lock:
-            targets = [self._queues[kind]] if kind else list(self._queues.values())
+            targets = [self._queues.get(kind)] if kind else list(self._queues.values())
+        targets = [q for q in targets if q is not None]
         for q in targets:
             while not q.empty():
                 try:
@@ -213,6 +232,20 @@ class BenchHarness:
     @property
     def ws_client_count(self) -> int:
         return 0 if self._commands is None else self._commands.client_count
+
+    @property
+    def connections_total(self) -> int:
+        """Connexions websocket acceptées depuis le démarrage : une de plus
+        après un reboot ou un redémarrage du serveur = la prise est revenue."""
+        return 0 if self._commands is None else self._commands.connections_total
+
+    def wait_for_new_ws_connection(self, since: int, timeout: float = 30.0) -> None:
+        deadline = time.monotonic() + timeout
+        while self.connections_total <= since:
+            if time.monotonic() > deadline:
+                raise HarnessTimeout(f"aucune nouvelle connexion au serveur de commandes "
+                                     f"en {timeout:g} s")
+            time.sleep(0.2)
 
     def wait_for_ws_client(self, timeout: float = 30.0) -> None:
         deadline = time.monotonic() + timeout

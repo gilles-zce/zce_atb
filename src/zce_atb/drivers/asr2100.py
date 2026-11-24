@@ -22,6 +22,13 @@ import time
 from dataclasses import dataclass
 
 
+def _is_link_error(exc: Exception) -> bool:
+    """Erreur de transport (port disparu, écriture refusée, timeout VISA) —
+    par opposition à une erreur de protocole, que l'on ne masque pas."""
+    name = type(exc).__name__
+    return name in ("SerialException", "VisaIOError", "PortNotOpenError") or isinstance(exc, OSError)
+
+
 class AsrError(RuntimeError):
     """Commande refusée par l'instrument (file SYSTem:ERRor non vide)."""
 
@@ -56,6 +63,7 @@ class Asr2100:
         self._baud_rate = baud_rate
         self._timeout_ms = timeout_ms
         self._inst = None
+        self._reopening = False
 
     # -- cycle de vie --------------------------------------------------------
 
@@ -67,7 +75,7 @@ class Asr2100:
         if self._resource.upper().startswith("ASRL"):
             kwargs["baud_rate"] = self._baud_rate
         self._inst = rm.open_resource(self._resource, **kwargs)
-        idn = self.idn()
+        idn = self._inst.query("*IDN?").strip()
         if "ASR-2" not in idn:
             raise AsrError(f"{self._resource} n'est pas une ASR-2000 : {idn!r}")
         self.drain_errors()
@@ -80,11 +88,33 @@ class Asr2100:
 
     # -- primitives SCPI -----------------------------------------------------
 
+    def _reopen(self) -> None:
+        """Lien USB-CDC ré-énuméré en cours de session : handle mort, on
+        rouvre (l'état de l'instrument — consignes, sortie — est conservé)."""
+        if self._reopening:
+            raise RuntimeError(f"{self._resource} : réouverture déjà en cours, lien injoignable")
+        self._reopening = True
+        self.close()
+        time.sleep(1.0)
+        try:
+            self.open()
+        finally:
+            self._reopening = False
+
+    def _io(self, action, *args):
+        try:
+            return action(*args)
+        except Exception as exc:  # noqa: BLE001 — filtré par _is_link_error
+            if not _is_link_error(exc):
+                raise
+            self._reopen()
+            return action(*args)
+
     def query(self, command: str) -> str:
-        return self._inst.query(command).strip()
+        return self._io(lambda c: self._inst.query(c).strip(), command)
 
     def write(self, command: str) -> None:
-        self._inst.write(command)
+        self._io(lambda c: self._inst.write(c), command)
         self.check_errors(command)
 
     def _query_float(self, command: str) -> float:

@@ -61,6 +61,8 @@ class Instruments:
     asr_output_control: bool = False
     asr_nominal_voltage_v: float = 230.0
     asr_nominal_frequency_hz: float = 50.0
+    asr_current_limit_a: float = 3.0      # charge 210 ohm = 1,1 A ; marge inrush
+    npa_current_invert: bool = False      # bornes courant du NPA cablees a l'envers
 
 
 @dataclass(frozen=True)

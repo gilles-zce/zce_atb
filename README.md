@@ -142,6 +142,21 @@ sous tension et perd ses premières lignes de boot, un motif de boot
 précoce n'est pas un oracle fiable. Sur l'EM, VBUS n'est pas câblé sur ce
 port : pas d'alimentation fantôme, la coupure est un POWERON franc.
 
+**NPA701 et §4 télémétrie sous charge (2026-11-24)** : NPA en USB mode VCP
+(`ASRL24`, pas de VISA éditeur), liste de fonctions programmée à l'ouverture,
+`DATA?` en une lecture ; §4.1 relais/journal et §4.3 hors charge verts sur
+GE, §4.2 compare V / I / |P| / PF / f de la trame au NPA. À savoir : la
+borne COM du NPA est commune aux deux entrées (permuter A↔COM ne change
+pas le signe de P, V sur COM supprime la mesure) et `CURRent:INVert` ne
+change pas le signe de P dans `DATA?` (fw 01.002) — le test compare |P|.
+Les deux pilotes rouvrent leur port USB sur erreur de transport (VCP du
+NPA vu se ré-énumérer en cours de session).
+
+**Trouvaille produit (2026-11-24, GE ZCE-GE-0955521df9bd4794a1)** : sous
+1,07 A / 246 W mesurés au NPA, la métrologie STPM32 lit Irms 12–17 mA et
+`delta energy 0` (tension juste à 229,9 V) — canal courant hors service,
+§4.2 rouge à bon droit. À rapprocher des écarts matériels STPM32 en cours.
+
 À venir, dans l'ordre de la roadmap SPEC-1.1 §5 :
 
 1. fin de phase 1 : ré-énumération USB Serial/JTAG (produit EM) — à

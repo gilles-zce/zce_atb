@@ -12,6 +12,7 @@ import pytest
 
 from zce_atb.config import StationConfig, load_station
 from zce_atb.drivers.asr2100 import Asr2100
+from zce_atb.drivers.npa701 import Npa701
 from zce_atb.dut import Dut
 from zce_atb.harness import BenchHarness
 
@@ -50,6 +51,18 @@ def asr(station: StationConfig):
     source.close()
 
 
+@pytest.fixture(scope="session")
+def npa(station: StationConfig):
+    """Analyseur NPA701 ; sauté si le poste n'en déclare pas."""
+    if station.instruments.npa701 is None:
+        pytest.skip("instruments.npa701 non renseigné dans la configuration du poste")
+    analyser = Npa701(station.instruments.npa701,
+                      current_invert=station.instruments.npa_current_invert)
+    analyser.open()
+    yield analyser
+    analyser.close()
+
+
 @pytest.fixture()
 def asr_output(station: StationConfig, asr: Asr2100) -> Asr2100:
     """L'ASR avec droit de piloter sa sortie : exige `asr_output_control`
@@ -59,7 +72,8 @@ def asr_output(station: StationConfig, asr: Asr2100) -> Asr2100:
     if not station.instruments.asr_output_control:
         pytest.skip("instruments.asr_output_control=false : sortie ASR non pilotable sur ce poste")
     nominal_v = station.instruments.asr_nominal_voltage_v
-    asr.configure(nominal_v, station.instruments.asr_nominal_frequency_hz)
+    asr.configure(nominal_v, station.instruments.asr_nominal_frequency_hz,
+                  current_limit_a=station.instruments.asr_current_limit_a)
     if not asr.is_on():
         asr.output(True)
     measured = asr.measure().voltage_v
@@ -74,12 +88,19 @@ def asr_output(station: StationConfig, asr: Asr2100) -> Asr2100:
 
 @pytest.fixture()
 def fresh_boot(dut: Dut, harness: BenchHarness, station: StationConfig) -> int:
-    """Redémarre la prise (reset logiciel) et attend la fin du boot.
-    Rend le repère UART pris juste avant le reset : tout ce qui suit dans le
-    log appartient à ce boot."""
+    """Redémarre la prise (reset logiciel) et attend qu'elle soit à nouveau
+    disponible : journal monté, websocket de commandes reconnecté, télémétrie
+    publiée. Rend le repère console pris juste avant le reset : tout ce qui
+    suit dans le log appartient à ce boot."""
     harness.clear()
     mark = dut.mark()
     dut.reset()
     dut.wait_for_log(r"event_journal: mounted on 'journal'",
                      since=mark, timeout=station.timeouts.boot_s)
+    # Disponible = reconnectée au serveur de commandes APRÈS le repère (le
+    # websocket d'avant le reboot reste un moment dans la liste des clients,
+    # une commande envoyée trop tôt y part sans être reçue) et publiant.
+    dut.wait_for_log(r"Websocket connected", since=mark,
+                     timeout=station.timeouts.broker_connect_s)
+    harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
     return mark

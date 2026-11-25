@@ -66,6 +66,7 @@ tests/
   extensions/
     test_backend.py      # §8 set_backend : migration A→B et retour, rejet tout-ou-rien
     test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
+    test_voltage.py      # §9 EM : suivi de tension vs NPA, déclenchements par seuils Tuya DP18 (ASR)
 ```
 
 ## Principes
@@ -174,6 +175,18 @@ captent les commandes), porte de session `bench_ready`, reconnexion BLE
 et réouverture des ports USB des instruments sur erreur de transport,
 §8 confirmé par `backend show` après reboot (le firmware n'acquitte pas
 set_backend ; délai de persistance avant le reset).
+
+**§9 EM écrit le 2026-11-25, à valider sur cible** (`extensions/test_voltage.py`,
+marqueur `metrology`). Sur l'EM le firmware ignore le registre d'alarmes
+Tuya (DP9) et ne publie jamais ERROR_METRO_* : le MCU coupe seul la charge
+sur ses seuils DP17/DP18. Le banc lit et réécrit DP18 par
+`get_configuration` / `set_configuration` (relecture obligatoire, pas de
+spec Jiuji : indices 03 = surtension, 04 = sous-tension inférés des
+octets observés et de l'exemple du firmware), fait suivre la tension ASR
+par paliers 200/230/250 V contre le NPA, puis abaisse temporairement les
+seuils (245 V / 215 V) et pousse l'ASR à 250 / 205 V : oracle = le relais
+s'ouvre de lui-même. Seuils d'origine restaurés en fin de test et
+vérifiés après reboot. Gate : `tuya_thresholds: true` dans station.yaml.
 
 À venir, dans l'ordre de la roadmap SPEC-1.1 §5 :
 

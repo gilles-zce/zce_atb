@@ -40,6 +40,15 @@ instruments:
   npa_current_invert: false   # inversion du courant côté NPA (manuel §4.1) ; sans effet sur le
                               # signe de P dans DATA? (fw 01.002) — les tests comparent |P|
 
+  # §9 EM — suivi de tension (ASR + NPA) et déclenchements par seuils Tuya DP18.
+  voltage_sweep_v: [200, 230, 250]
+  tuya_thresholds: false      # true = autorise la réécriture TEMPORAIRE des seuils du MCU
+                              # (restaurés en fin de test) ; sinon les déclenchements sont sautés
+  ov_test_threshold_v: 245    # surtension : seuil abaissé à cette valeur, ASR à ov_drive_v
+  ov_drive_v: 250
+  uv_test_threshold_v: 215    # sous-tension : seuil relevé, ASR à uv_drive_v
+  uv_drive_v: 205
+
 # Écarts admis télémétrie DUT vs référence NPA701 (phase 2).
 tolerances:
   voltage_v: 2.0

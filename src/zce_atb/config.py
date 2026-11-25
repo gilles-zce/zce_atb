@@ -63,6 +63,13 @@ class Instruments:
     asr_nominal_frequency_hz: float = 50.0
     asr_current_limit_a: float = 3.0      # charge 210 ohm = 1,1 A ; marge inrush
     npa_current_invert: bool = False      # bornes courant du NPA cablees a l'envers
+    # §9 EM — suivi de tension et déclenchements par seuils Tuya (DP18).
+    voltage_sweep_v: tuple[float, ...] = (200.0, 230.0, 250.0)
+    tuya_thresholds: bool = False         # autorise la réécriture TEMPORAIRE des seuils du MCU
+    ov_test_threshold_v: int = 245        # surtension : seuil abaissé, puis ASR à ov_drive_v
+    ov_drive_v: float = 250.0
+    uv_test_threshold_v: int = 215        # sous-tension : seuil relevé, puis ASR à uv_drive_v
+    uv_drive_v: float = 205.0
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,13 @@ class StationConfig:
     instruments: Instruments = field(default_factory=Instruments)
     tolerances: Tolerances = field(default_factory=Tolerances)
     log_dir: Path = REPO_ROOT / "log"
+
+
+def _instruments(raw: dict) -> Instruments:
+    raw = dict(raw)
+    if "voltage_sweep_v" in raw:
+        raw["voltage_sweep_v"] = tuple(float(v) for v in raw["voltage_sweep_v"])
+    return Instruments(**raw)
 
 
 def load_station(path: str | Path | None = None) -> StationConfig:
@@ -107,7 +121,7 @@ def load_station(path: str | Path | None = None) -> StationConfig:
             lan_ip=raw.get("lan_ip"),
             harness=harness,
             timeouts=Timeouts(**raw.get("timeouts", {})),
-            instruments=Instruments(**raw.get("instruments", {}) or {}),
+            instruments=_instruments(raw.get("instruments", {}) or {}),
             tolerances=Tolerances(**raw.get("tolerances", {})),
         )
     except (KeyError, TypeError) as exc:

@@ -81,6 +81,17 @@ class Tolerances:
 
 
 @dataclass(frozen=True)
+class WifiApConfig:
+    """Point d'accès pilotable (§5.4) : hostapd sur le SBC du banc, par SSH.
+    host=None → pas d'AP pilotable sur ce poste, tests `wifi` sautés."""
+    host: str | None = None             # ex. zce-bench-sbc.local ou 192.168.1.50
+    user: str = "zce"
+    key: str | None = None              # chemin de la clé privée ; None = agent / clé par défaut
+    service: str = "hostapd"
+    outage_s: float = 120.0             # > MAX_ASSOC_RETRIES × backoff : ERROR_WIFI_CONN_LOST levé
+
+
+@dataclass(frozen=True)
 class StationConfig:
     product: str
     dut: DutConfig
@@ -89,6 +100,7 @@ class StationConfig:
     timeouts: Timeouts = field(default_factory=Timeouts)
     instruments: Instruments = field(default_factory=Instruments)
     tolerances: Tolerances = field(default_factory=Tolerances)
+    wifi_ap: WifiApConfig = field(default_factory=WifiApConfig)
     log_dir: Path = REPO_ROOT / "log"
 
 
@@ -123,6 +135,7 @@ def load_station(path: str | Path | None = None) -> StationConfig:
             timeouts=Timeouts(**raw.get("timeouts", {})),
             instruments=_instruments(raw.get("instruments", {}) or {}),
             tolerances=Tolerances(**raw.get("tolerances", {})),
+            wifi_ap=WifiApConfig(**(raw.get("wifi_ap", {}) or {})),
         )
     except (KeyError, TypeError) as exc:
         raise StationConfigError(f"{path} : clé manquante ou invalide ({exc})") from exc

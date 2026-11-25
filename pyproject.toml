@@ -36,6 +36,7 @@ markers = [
     "backend: extension backend/set_backend (§8)",
     "metrology: extension métrologie (§9), build CONFIG_SIMULATE_STPM32 ou banc de charge",
     "instruments: nécessite ASR-2100 / NPA701 raccordés (phase 2)",
+    "wifi: nécessite l'AP pilotable (hostapd sur le SBC, §5.4)",
 ]
 
 [tool.ruff]

@@ -67,6 +67,7 @@ tests/
     test_backend.py      # §8 set_backend : migration A→B et retour, rejet tout-ou-rien
     test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
     test_voltage.py      # §9 EM : suivi de tension vs NPA, déclenchements par seuils Tuya DP18 (ASR)
+  drivers/wifi_ap.py   # AP pilotable : hostapd sur le SBC par SSH (§5.4) ; scripts/sbc/ pour le Pi
 ```
 
 ## Principes
@@ -187,6 +188,16 @@ par paliers 200/230/250 V contre le NPA, puis abaisse temporairement les
 seuils (245 V / 215 V) et pousse l'ASR à 250 / 205 V : oracle = le relais
 s'ouvre de lui-même. Seuils d'origine restaurés en fin de test et
 vérifiés après reboot. Gate : `tuya_thresholds: true` dans station.yaml.
+
+**§5.4 Wi-Fi écrit le 2026-11-25, à valider sur cible** (SBC Raspberry Pi
+attendu fin décembre 2026) : `drivers/wifi_ap.py` coupe/relance `hostapd`
+par SSH (`BatchMode`, sudoers dédié), `scripts/sbc/install_hostapd.sh`
+installe l'AP « Zce-Group » ponté sur l'Ethernet du LAN du banc, section
+`wifi_ap` de station.yaml, marqueur `wifi`. Le test coupe l'AP
+`outage_s` (120 s > 3 essais avec backoff), puis vérifie la reprise sans
+intervention, `ERROR_WIFI_CONN_LOST` reçu puis purgé sur `errors`, et au
+journal (BLE) une seule paire WIFI_DISCONNECTED/WIFI_CONNECTED, ERROR
+code 14 MEDIUM puis ERROR_CLEARED, sans BOOT.
 
 À venir, dans l'ordre de la roadmap SPEC-1.1 §5 :
 

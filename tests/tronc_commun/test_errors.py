@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import pytest
 
+from zce_atb.harness import HarnessTimeout
+
 from zce_atb.oracles import error_codes, has_error, last_event, no_error
 from zce_atb.probes import relay_stays, set_relay, wait_reboot, wait_relay
 
@@ -131,9 +133,62 @@ def test_deblocage_par_reset_websocket(dut, station, harness, relay_known_open):
     _relay(harness, station, on=False)
 
 
-@pytest.mark.skip(reason="§5.4 couple ERROR→ERROR_CLEARED Wi-Fi : coupure réelle de l'AP "
-                         "> 1 min, nécessite l'AP pilotable (phase 2, SPEC-1.1 §2.3)")
-def test_couple_error_cleared_wifi():
-    """§5.4 : box coupée > 1 min puis rétablie → une seule paire
-    WIFI_DISCONNECTED/WIFI_CONNECTED au journal, ERROR puis ERROR_CLEARED,
-    topic `errors` mis à jour."""
+ERROR_CODE_WIFI_CONN_LOST = bytes.fromhex("0E 00")   # enum error_types.h, index 14, u16 LE
+
+
+@pytest.mark.wifi
+def test_couple_error_cleared_wifi(dut, station, harness, wifi_ap, fresh_boot):
+    """§5.4 : AP coupé > 1 min puis rétabli → une seule paire
+    WIFI_DISCONNECTED / WIFI_CONNECTED au journal, ERROR Wi-Fi (code 14,
+    MEDIUM, après MAX_ASSOC_RETRIES) puis ERROR_CLEARED à la reconnexion, et
+    le topic `errors` mis à jour : rapport reçu à la reconnexion puis purgé
+    (contrat mqtt_error_reporting.md, erreurs auto-effacées).
+
+    Sans console : le journal se lit par BLE (qui ne dépend pas du Wi-Fi), la
+    prise disparaît puis réapparaît côté broker et serveur de commandes."""
+    from zce_atb.probes import wait_plug_dead
+
+    count_before = dut.journal_stats()[0]
+    harness.clear()
+    connections_before = harness.connections_total
+
+    wifi_ap.stop()
+    try:
+        wait_plug_dead(harness, timeout=60)
+        # Pendant la coupure, le LWT du broker peut passer availability à
+        # offline (selon le keepalive MQTT) : observé, non exigé.
+        try:
+            harness.wait_for("availability", predicate=lambda d: d.get("state") == "offline",
+                             timeout=station.wifi_ap.outage_s)
+            print("\navailability offline par LWT pendant la coupure")
+        except HarnessTimeout:
+            print("\npas de LWT offline dans la fenêtre de coupure (keepalive MQTT plus long)")
+    finally:
+        wifi_ap.start()
+
+    # Retour nominal sans intervention : télémétrie, serveur de commandes.
+    harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
+    harness.wait_for_new_ws_connection(connections_before, timeout=station.timeouts.broker_connect_s)
+    harness.wait_for("availability", predicate=lambda d: d.get("state") == "online",
+                     timeout=station.timeouts.broker_connect_s)
+
+    # Topic errors : le rapport WIFI_CONN_LOST mis en file hors ligne arrive à
+    # la reconnexion, suivi de près par sa disparition.
+    harness.wait_for("errors", predicate=has_error("ERROR_WIFI_CONN_LOST", "MEDIUM"),
+                     timeout=station.timeouts.broker_connect_s)
+    harness.wait_for("errors", predicate=no_error, timeout=station.timeouts.broker_connect_s)
+
+    # Journal : une seule paire, ERROR puis ERROR_CLEARED du même code.
+    count_after = dut.journal_stats()[0]
+    added = dut.journal_list(count_after - count_before) if count_after > count_before else []
+    names = [e.event for e in added]
+    assert names.count("WIFI_DISCONNECTED") == 1 and names.count("WIFI_CONNECTED") == 1, names
+    errors = [e for e in added if e.event == "ERROR" and e.payload[:2] == ERROR_CODE_WIFI_CONN_LOST]
+    cleared = [e for e in added
+               if e.event == "ERROR_CLEARED" and e.payload[:2] == ERROR_CODE_WIFI_CONN_LOST]
+    assert len(errors) == 1, (
+        f"ERROR WIFI_CONN_LOST attendu une fois, vu {len(errors)} : {names} — si absent, la "
+        f"coupure ({station.wifi_ap.outage_s:g} s) n'a pas couvert MAX_ASSOC_RETRIES × backoff")
+    assert errors[0].payload[2:3] == b"\x02", f"sévérité MEDIUM attendue : {errors[0]}"
+    assert len(cleared) == 1 and cleared[0].index > errors[0].index, names
+    assert all(e.event != "BOOT" for e in added), "reboot pendant la coupure"

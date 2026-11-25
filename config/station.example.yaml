@@ -54,3 +54,13 @@ tolerances:
   voltage_v: 2.0
   current_a: 0.5
   power_w: 5.0
+
+# §5.4 — point d'accès Wi-Fi pilotable : hostapd sur le SBC du banc (Raspberry Pi,
+# scripts/sbc/install_hostapd.sh), commandé par SSH avec une clé sans mot de passe.
+# host: null = pas d'AP pilotable sur ce poste, tests `wifi` sautés.
+wifi_ap:
+  host: null                  # ex. zce-bench-sbc.local
+  user: zce
+  key: null                   # chemin de la clé privée ; null = agent ou clé par défaut
+  service: hostapd
+  outage_s: 120               # coupure > 3 essais avec backoff : ERROR_WIFI_CONN_LOST attendu

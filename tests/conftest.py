@@ -13,6 +13,7 @@ import pytest
 from zce_atb.config import StationConfig, load_station
 from zce_atb.drivers.asr2100 import Asr2100
 from zce_atb.drivers.npa701 import Npa701
+from zce_atb.drivers.wifi_ap import WifiAp
 from zce_atb.dut import Dut
 from zce_atb.harness import BenchHarness
 
@@ -84,6 +85,25 @@ def npa(station: StationConfig):
     analyser.open()
     yield analyser
     analyser.close()
+
+
+@pytest.fixture(scope="session")
+def wifi_ap(station: StationConfig):
+    """AP pilotable (hostapd sur le SBC) ; sauté si le poste n'en déclare pas.
+    Quoi qu'il arrive, l'AP est relancé en fin de session : la prise ne doit
+    jamais rester sans réseau après une passe."""
+    cfg = station.wifi_ap
+    if cfg.host is None:
+        pytest.skip("wifi_ap.host non renseigné : pas d'AP pilotable sur ce poste")
+    ap = WifiAp(cfg.host, cfg.user, key=cfg.key, service=cfg.service)
+    if not ap.is_active():
+        ap.start()
+    yield ap
+    try:
+        if not ap.is_active():
+            ap.start()
+    except Exception:  # noqa: BLE001 — remise en route best effort
+        pass
 
 
 @pytest.fixture()

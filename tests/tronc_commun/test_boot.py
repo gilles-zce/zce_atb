@@ -23,6 +23,7 @@ def journal_before(dut):
     return dut.journal_stats()[0]
 
 
+@pytest.mark.plan("BOO-05")
 def test_boot_propre_et_journal(dut, station, harness, journal_before, fresh_boot):
     """Un boot, un seul : exactement un BOOT ajouté au journal (pas de reset
     en boucle), pas de panic ni de brownout signalé, pas de backtrace si la
@@ -42,6 +43,7 @@ def test_boot_propre_et_journal(dut, station, harness, journal_before, fresh_boo
         assert not crashes, f"backtrace au boot : {crashes[0]}"
 
 
+@pytest.mark.plan("BOO-06")
 def test_cause_de_reset_correcte(dut, station, fresh_boot):
     """Après un reset logiciel, le dernier événement BOOT du journal porte la
     cause 03 (reset logiciel ; 01 = POWERON après coupure secteur)."""
@@ -50,6 +52,7 @@ def test_cause_de_reset_correcte(dut, station, fresh_boot):
     assert boot.payload[:1] == b"\x03", f"cause de reset inattendue : {boot.payload.hex(' ')}"
 
 
+@pytest.mark.plan("BOO-05")
 def test_version_conforme(dut, station):
     """`version` répond CR 0x00 ; si la config du poste fixe une version
     attendue, elle doit apparaître dans la réponse."""

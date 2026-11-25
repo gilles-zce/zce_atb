@@ -64,3 +64,14 @@ wifi_ap:
   key: null                   # chemin de la clé privée ; null = agent ou clé par défaut
   service: hostapd
   outage_s: 120               # coupure > 3 essais avec backoff : ERROR_WIFI_CONN_LOST attendu
+
+# Rapport de passe : results.json + rapport HTML dans log/, et fiche d'exécution
+# xlsx remplie à partir du modèle du firmware (docs/functional_smoke_test_plan.xlsx).
+report:
+  firmware_workspace: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT   # `west list`, HEAD, modèle xlsx
+  template_xlsx: null         # autre modèle ; null = <firmware_workspace>/docs/functional_smoke_test_plan.xlsx
+  build_profile: debug
+  wifi_ssid: Zce-Group
+  tester: null                # null = utilisateur du poste
+  bench_name: Banc de test ZCE
+  copy_to_docs: false         # true = copie aussi docs/functional_smoke_test_plan_<EM|GE|GO>_<AAAAMMJJ>.xlsx

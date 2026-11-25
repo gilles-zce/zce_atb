@@ -42,7 +42,13 @@ poetry run pytest -m "tronc_commun or backend"    # + extension §8 (seconde ins
 ```
 
 La configuration du poste peut aussi être pointée par `ZCE_ATB_CONFIG`.
-Chaque session archive le log UART complet dans `log/`.
+Chaque passe écrit dans `log/` (non versionné) le log console s'il y en a
+une, et trois fichiers de rapport horodatés : `…-results.json` (brut),
+`…-report.html` (lisible seul) et `…-fiche.xlsx` (copie remplie du
+modèle `docs/functional_smoke_test_plan.xlsx` du firmware, formules
+conservées). `--zones "main/backend_mqtt"` renseigne les zones modifiées
+de la fiche ; `report.copy_to_docs: true` dépose aussi la fiche dans
+`docs/` du firmware sous le nom attendu par le plan.
 
 ## Structure
 
@@ -52,6 +58,7 @@ src/zce_atb/
   dut.py         # Dut : console de logs (mark/wait_for_log) + CLI usine BLE (reconnexion auto)
   harness.py     # BenchHarness : services em_mqtt en boucle asyncio dédiée
   preflight.py   # contrôles d'avant-session (port 1883, *IDN? phase 2)
+  report.py      # phase 4 : résultats -> JSON, HTML, fiche xlsx remplie (statuts par cas du plan)
   drivers/       # ASR-2100, NPA701 (squelettes SCPI, phase 2)
 tests/
   conftest.py            # fixtures station / dut / harness / fresh_boot
@@ -78,7 +85,10 @@ tests/
 - **Échec explicite plutôt que faux négatif** : les pre-flights arrêtent la
   session si le banc est ambigu.
 - **Marqueurs pytest** par section du plan : `tronc_commun`, `ota`,
-  `backend`, `metrology`, `instruments`.
+  `backend`, `metrology`, `instruments`, `wifi` ; `plan("BOO-05", …)`
+  relie chaque test aux cas de la fiche (un cas est OK si tous ses tests
+  passent, NOK dès qu'un échoue, N/A si tous sont sautés, « Non testé »
+  s'il n'a pas de test — CNX-09 OTA reste manuel).
 
 ## État (phase 1) et suite
 
@@ -208,3 +218,17 @@ code 14 MEDIUM puis ERROR_CLEARED, sans BOOT.
 3. phase 3 : fixture CSMS OCPP (paquet `ocpp`), paramétrage produit/backend ;
 4. phase 4 : poste banc dédié (SBC), nightly, archivage des rapports,
    génération de la fiche d'exécution xlsx depuis les résultats.
+
+**Phase 4 rapport, écrite le 2026-11-25** (`report.py`, hooks dans
+`conftest.py`, vérifiée à blanc contre le modèle réel) : à la fin de
+chaque passe, `log/` reçoit les résultats JSON, un rapport HTML autonome
+(en-tête du poste, tableau des tests avec durée et message d'échec,
+sorties capturées, statuts par cas) et la fiche xlsx remplie par
+openpyxl : « Fiche de validation » (produit, sérial, version lue par BLE,
+profil, `west list`, SSID, testeur = utilisateur du poste, date, banc,
+zones), « Plan de test » (statut G, notes H, testeur K par identifiant de
+cas), « Anomalies » (une ligne « Ouverte » par cas NOK). Les formules de
+synthèse du modèle sont conservées. Le rapport n'échoue jamais la
+session : un modèle absent ou un `west` indisponible sont signalés en
+observations. Portable : aucun chemin Windows en dur, le poste de banc
+peut être sous Linux.

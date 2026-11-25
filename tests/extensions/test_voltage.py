@@ -67,6 +67,7 @@ def _wait_tracking(harness, target_v: float, tol_v: float) -> dict:
                             timeout=TRACK_TIMEOUT_S)
 
 
+@pytest.mark.plan("MET-24")
 def test_suivi_tension_vs_npa(dut, station, harness, npa, asr_output, relay_known_open):
     """Relais fermé sur la charge, tension ASR par paliers : à chaque palier la
     télémétrie rejoint la tension NPA (tolérance du poste) et courant /
@@ -134,6 +135,7 @@ def _trip_and_observe(dut, station, harness, npa, asr, drive_v: float, label: st
               "ouvert par le MCU après déclenchement (comportement à consigner)")
 
 
+@pytest.mark.plan("MET-24")
 def test_declenchement_surtension(dut, station, harness, npa, asr_output, relay_known_open,
                                   alarm_set_2_restored):
     """Seuil de surtension abaissé à ov_test_threshold_v (relu), ASR à
@@ -146,6 +148,7 @@ def test_declenchement_surtension(dut, station, harness, npa, asr_output, relay_
                       f"surtension (seuil {cfg.ov_test_threshold_v} V)")
 
 
+@pytest.mark.plan("MET-24")
 def test_declenchement_sous_tension(dut, station, harness, npa, asr_output, relay_known_open,
                                     alarm_set_2_restored):
     """Seuil de sous-tension relevé à uv_test_threshold_v (relu), ASR à
@@ -158,6 +161,7 @@ def test_declenchement_sous_tension(dut, station, harness, npa, asr_output, rela
                       f"sous-tension (seuil {cfg.uv_test_threshold_v} V)")
 
 
+@pytest.mark.plan("MET-24")
 def test_seuils_restaures_apres_reboot(dut, station, harness, alarm_set_2_restored, fresh_boot):
     """Après restauration et reboot, le MCU rapporte toujours le jeu d'origine
     (les seuils écrits sont persistants côté MCU : la restauration doit l'être

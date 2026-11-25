@@ -14,6 +14,7 @@ from zce_atb.probes import wait_online
 pytestmark = pytest.mark.tronc_commun
 
 
+@pytest.mark.plan("CNX-07")
 def test_identite_device(dut, station, harness, fresh_boot):
     """Prise provisionnée : le `status` publié porte le sérial du poste
     (identité device au boot, politique D5)."""
@@ -22,6 +23,7 @@ def test_identite_device(dut, station, harness, fresh_boot):
     assert status["fw"], status
 
 
+@pytest.mark.plan("CNX-10")
 def test_connexion_broker(dut, station, harness, fresh_boot):
     """Wi-Fi + MQTT : télémétrie reçue par l'observateur — preuve que le lien
     prise↔broker est établi (publiée chaque seconde, oracle robuste)."""
@@ -29,6 +31,7 @@ def test_connexion_broker(dut, station, harness, fresh_boot):
     assert frame["crc_valid"], frame
 
 
+@pytest.mark.plan("CNX-10")
 def test_availability_online(dut, station, harness, fresh_boot):
     """`availability` state=online publié par la prise (backend_publish_
     availability : {"state":"online","ts":<epoch>})."""
@@ -37,6 +40,7 @@ def test_availability_online(dut, station, harness, fresh_boot):
     assert msg["state"] == "online"
 
 
+@pytest.mark.plan("CNX-10")
 def test_connexion_serveur_de_commandes(dut, station, harness, fresh_boot):
     """La prise se connecte au serveur websocket de commandes."""
     harness.wait_for_ws_client(timeout=station.timeouts.broker_connect_s)
@@ -58,12 +62,14 @@ def _assert_reprise_apres_redemarrage(dut, station, harness, *, brutal: bool) ->
     return mark
 
 
+@pytest.mark.plan("CNX-10")
 def test_reprise_apres_redemarrage_du_serveur(dut, station, harness):
     """CNX-10, chemin « fermeture propre » : trames CLOSE puis fermeture ; la
     prise se reconnecte seule et reste pilotable."""
     _assert_reprise_apres_redemarrage(dut, station, harness, brutal=False)
 
 
+@pytest.mark.plan("CNX-10")
 def test_reprise_apres_arret_brutal_du_serveur(dut, station, harness):
     """CNX-10, chemin « arrêt brutal » : sockets abandonnés sans handshake
     (processus tué). Reprise exigée ; avec console, on vérifie en plus que

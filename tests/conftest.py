@@ -10,12 +10,54 @@ from __future__ import annotations
 
 import pytest
 
-from zce_atb.config import StationConfig, load_station
+from zce_atb.config import REPO_ROOT, StationConfig, load_station
+from zce_atb.report import ReportCollector
 from zce_atb.drivers.asr2100 import Asr2100
 from zce_atb.drivers.npa701 import Npa701
 from zce_atb.drivers.wifi_ap import WifiAp
 from zce_atb.dut import Dut
 from zce_atb.harness import BenchHarness
+
+
+def pytest_addoption(parser):
+    parser.addoption("--zones", default="", help="zones du diff testées, reportées dans la fiche (C26)")
+
+
+def pytest_configure(config):
+    config._zce_report = ReportCollector(REPO_ROOT / "log")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    collector = item.config._zce_report
+    cases = [c for m in item.iter_markers("plan") for c in m.args]
+    markers = sorted({m.name for m in item.iter_markers()} - {"plan"})
+    collector.start_test(item.nodeid, item.name, cases, markers)
+    if rep.skipped:
+        message = rep.longrepr[2] if isinstance(rep.longrepr, tuple) else str(rep.longrepr)
+        result = "skipped"
+    elif rep.failed:
+        message = rep.longreprtext
+        result = "failed"
+    else:
+        message, result = "", "passed"
+    collector.record(item.nodeid, rep.when, result, rep.duration, message, rep.capstdout)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    collector = getattr(session.config, "_zce_report", None)
+    if collector is None or not collector.results:
+        return
+    tr = session.config.pluginmanager.get_plugin("terminalreporter")
+    try:
+        out = collector.finish()
+    except Exception as exc:  # noqa: BLE001 — le rapport ne doit pas faire échouer la session
+        tr.write_line(f"rapport de passe non généré : {type(exc).__name__}: {exc}")
+        return
+    for kind, path in out.items():
+        tr.write_line(f"rapport {kind} : {path}")
 
 
 @pytest.fixture(scope="session")
@@ -41,7 +83,7 @@ def dut(station: StationConfig):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def bench_ready(station: StationConfig, dut: Dut, harness: BenchHarness) -> None:
+def bench_ready(request, station: StationConfig, dut: Dut, harness: BenchHarness) -> None:
     """Porte d'entrée de la session : la prise doit être en ligne (télémétrie
     reçue, connectée au serveur de commandes) et joignable en BLE AVANT le
     premier test — sinon on le dit une fois, clairement, au lieu d'empiler
@@ -61,6 +103,9 @@ def bench_ready(station: StationConfig, dut: Dut, harness: BenchHarness) -> None
     if not resp.ok:
         pytest.exit(f"CLI BLE de {station.dut.serial} en échec au démarrage (CR 0x{resp.status:X}). "
                     f"Session abandonnée.", returncode=3)
+    request.config._zce_report.set_metadata(
+        station, fw_version=" ".join(resp.data).strip(), zones=request.config.getoption("--zones"),
+        markers_expr=request.config.getoption("-m") or "", bench_root=REPO_ROOT)
 
 
 @pytest.fixture(scope="session")

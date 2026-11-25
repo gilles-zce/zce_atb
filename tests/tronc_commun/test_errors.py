@@ -38,6 +38,7 @@ def _wait_errors_republished_empty(harness, station) -> None:
     harness.wait_for("errors", predicate=no_error, timeout=station.timeouts.broker_connect_s)
 
 
+@pytest.mark.plan("ERR-14")
 def test_erreur_medium_non_latchee(dut, station, harness, relay_known_open):
     """§5.1 : err_raise 5 2 (ERROR_FLASH_READ) → publication sur `errors`,
     `ERROR` au journal (payload 05 00 02), la prise reste opérationnelle."""
@@ -62,6 +63,7 @@ def test_erreur_medium_non_latchee(dut, station, harness, relay_known_open):
     _relay(harness, station, on=False)
 
 
+@pytest.mark.plan("ERR-15")
 def test_defaut_high_latche_coupe_la_charge(dut, station, harness, relay_known_open):
     """§5.2 : relais fermé, err_raise 11 3 (ERROR_METRO_OVER_CURRENT HIGH) →
     coupure (relais ouvert en télémétrie, RELAY_OFF après ERROR au journal),
@@ -103,6 +105,7 @@ def test_defaut_high_latche_coupe_la_charge(dut, station, harness, relay_known_o
         "RELAY_ON journalisé malgré le défaut latché"
 
 
+@pytest.mark.plan("ERR-16")
 def test_deblocage_par_reset_websocket(dut, station, harness, relay_known_open):
     """§5.3 : défaut latché, puis {"cmd":"reset"} → reboot (BOOT cause 03),
     retour nominal, topic `errors` purgé, relais à nouveau commandable."""
@@ -136,6 +139,7 @@ def test_deblocage_par_reset_websocket(dut, station, harness, relay_known_open):
 ERROR_CODE_WIFI_CONN_LOST = bytes.fromhex("0E 00")   # enum error_types.h, index 14, u16 LE
 
 
+@pytest.mark.plan("ERR-17")
 @pytest.mark.wifi
 def test_couple_error_cleared_wifi(dut, station, harness, wifi_ap, fresh_boot):
     """§5.4 : AP coupé > 1 min puis rétabli → une seule paire

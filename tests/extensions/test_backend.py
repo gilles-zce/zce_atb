@@ -84,6 +84,7 @@ def backend_defaults(dut, station, harness) -> BackendUris:
     _restore_factory_defaults(dut, station, harness)
 
 
+@pytest.mark.plan("BCK-23")
 def test_set_backend_nominal_migration_et_retour(dut, station, harness, harness_b, backend_defaults):
     """set_backend valide → sans effet avant reboot (état effectif et
     télémétrie inchangés) → au reboot la prise bascule sur B (télémétrie et
@@ -123,6 +124,7 @@ def test_set_backend_nominal_migration_et_retour(dut, station, harness, harness_
     harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)
 
 
+@pytest.mark.plan("BCK-23")
 def test_set_backend_rejet_tout_ou_rien(dut, station, harness, backend_defaults):
     """URI websocket invalide (schéma hors ws/wss) → rejet, et le broker
     pourtant valide n'est pas persisté non plus : après reboot la prise est

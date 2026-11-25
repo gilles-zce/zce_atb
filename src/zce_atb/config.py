@@ -92,6 +92,18 @@ class WifiApConfig:
 
 
 @dataclass(frozen=True)
+class ReportConfig:
+    """Fiche d'exécution et rapport de passe (zce_atb.report)."""
+    firmware_workspace: str | None = None   # dépôt firmware : `west list`, HEAD, modèle xlsx dans docs/
+    template_xlsx: str | None = None        # modèle de fiche ; défaut : <workspace>/docs/functional_smoke_test_plan.xlsx
+    build_profile: str = "debug"
+    wifi_ssid: str | None = None
+    tester: str | None = None               # None = utilisateur du poste
+    bench_name: str = "Banc de test ZCE"
+    copy_to_docs: bool = False              # copie de la fiche dans <workspace>/docs/ (convention manuelle)
+
+
+@dataclass(frozen=True)
 class StationConfig:
     product: str
     dut: DutConfig
@@ -101,6 +113,7 @@ class StationConfig:
     instruments: Instruments = field(default_factory=Instruments)
     tolerances: Tolerances = field(default_factory=Tolerances)
     wifi_ap: WifiApConfig = field(default_factory=WifiApConfig)
+    report: ReportConfig = field(default_factory=ReportConfig)
     log_dir: Path = REPO_ROOT / "log"
 
 
@@ -136,6 +149,7 @@ def load_station(path: str | Path | None = None) -> StationConfig:
             instruments=_instruments(raw.get("instruments", {}) or {}),
             tolerances=Tolerances(**raw.get("tolerances", {})),
             wifi_ap=WifiApConfig(**(raw.get("wifi_ap", {}) or {})),
+            report=ReportConfig(**(raw.get("report", {}) or {})),
         )
     except (KeyError, TypeError) as exc:
         raise StationConfigError(f"{path} : clé manquante ou invalide ({exc})") from exc

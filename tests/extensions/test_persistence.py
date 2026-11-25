@@ -38,6 +38,7 @@ def _assert_plug_powered_by_asr(asr, nominal_v: float, plug_frame: dict) -> None
         f"la prise mesure {plug_v:.1f} V, l'ASR {asr_v:.1f} V : pas la même source ?")
 
 
+@pytest.mark.plan("PER-18", "BOO-06")
 def test_persistance_apres_coupure_secteur(dut, station, harness, asr_output, fresh_boot):
     nominal_v = station.instruments.asr_nominal_voltage_v
     frame = harness.wait_for("telemetry", timeout=station.timeouts.broker_connect_s)

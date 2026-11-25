@@ -57,6 +57,7 @@ def _fresh_frame(harness, predicate, timeout: float = 15.0) -> dict:
     return harness.wait_for("telemetry", predicate=predicate, timeout=timeout)
 
 
+@pytest.mark.plan("REL-12")
 def test_relais_on_off_journal(dut, station, harness, relay_known_open):
     """§4.1 : relay on puis off → commutation (console), état reflété par
     les flags télémétrie, RELAY_ON puis RELAY_OFF au journal."""
@@ -68,6 +69,7 @@ def test_relais_on_off_journal(dut, station, harness, relay_known_open):
     assert off is not None and off.index > on.index, [e.event for e in events]
 
 
+@pytest.mark.plan("REL-13")
 def test_telemetrie_sous_charge_contre_npa(dut, station, harness, npa, asr_output, relay_known_open):
     """§4.2 : relais fermé sur la charge → tension, courant, puissance de la
     télémétrie cohérents avec le NPA701 (tolérances du poste), fréquence
@@ -114,6 +116,7 @@ def test_telemetrie_sous_charge_contre_npa(dut, station, harness, npa, asr_outpu
     assert frame["power_factor"] > 0.95, frame
 
 
+@pytest.mark.plan("REL-13")
 def test_hors_charge_mesures_a_zero(dut, station, harness, npa, relay_known_open):
     """§4.3 : relais ouvert → courant et puissance nuls en télémétrie et au
     NPA (plus de tension côté charge), pas d'événement journal parasite."""

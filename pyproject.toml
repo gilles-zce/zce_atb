@@ -16,6 +16,7 @@ pyvisa-py = "^0.7"
 # Briques internes réutilisées telles quelles (décision WATTELGO-ATB-SPEC-1.1 §1.2.2).
 production-bench = { path = "../production_bench", develop = true }
 em-mqtt = { path = "../test_env/em_mqtt", develop = true }
+openpyxl = "^3.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
@@ -37,6 +38,7 @@ markers = [
     "metrology: extension métrologie (§9), build CONFIG_SIMULATE_STPM32 ou banc de charge",
     "instruments: nécessite ASR-2100 / NPA701 raccordés (phase 2)",
     "wifi: nécessite l'AP pilotable (hostapd sur le SBC, §5.4)",
+    "plan(*cases): cas du plan de smoke test couverts (ex. CNX-10), pour la fiche d'exécution",
 ]
 
 [tool.ruff]

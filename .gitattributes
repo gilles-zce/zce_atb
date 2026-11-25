@@ -1,0 +1,4 @@
+# Les scripts destinés au SBC (Linux) doivent rester en LF, quel que soit le
+# poste qui les extrait : un shebang suivi de CR ne s'exécute pas.
+scripts/sbc/** text eol=lf
+*.sh text eol=lf

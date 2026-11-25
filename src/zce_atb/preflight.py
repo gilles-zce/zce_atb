@@ -44,11 +44,9 @@ def assert_broker_ports_free(ports: tuple[int, ...], hosts: tuple[str, ...] = ("
 def instrument_idn(resource: str) -> str:
     """Identification SCPI (*IDN?) d'un instrument — phase 2. Lève
     PreflightError si l'instrument ne répond pas."""
-    import pyvisa
+    from zce_instruments import InstrumentError, identify
 
     try:
-        rm = pyvisa.ResourceManager("@py")
-        inst = rm.open_resource(resource)
-        return inst.query("*IDN?").strip()
-    except Exception as exc:  # pyvisa lève des types variés selon le transport
-        raise PreflightError(f"Instrument injoignable ({resource}) : {exc}") from exc
+        return identify(resource)
+    except InstrumentError as exc:
+        raise PreflightError(str(exc)) from exc

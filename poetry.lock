@@ -1071,7 +1071,7 @@ files = [
 
 [[package]]
 name = "production-bench"
-version = "0.2.1"
+version = "0.3.0"
 description = "ZCE production bench software: provisioning, calibration, traceability (ZCE-SPEC)"
 optional = false
 python-versions = ">=3.13,<3.15"
@@ -2046,7 +2046,26 @@ winrt-runtime = ">=3.2.1.0,<3.3.0.0"
 [package.extras]
 all = ["winrt-Windows.Foundation.Collections[all] (>=3.2.1.0,<3.3.0.0)", "winrt-Windows.Foundation[all] (>=3.2.1.0,<3.3.0.0)", "winrt-Windows.Storage[all] (>=3.2.1.0,<3.3.0.0)", "winrt-Windows.System[all] (>=3.2.1.0,<3.3.0.0)"]
 
+[[package]]
+name = "zce-instruments"
+version = "0.1.0"
+description = "Pilotes SCPI des instruments des bancs ZCE (GW Instek ASR-2100, Rohde & Schwarz NPA701), partagés par zce_atb et production_bench"
+optional = false
+python-versions = ">=3.13,<3.15"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+pyserial = "^3.5"
+pyvisa = "^1.14"
+pyvisa-py = "^0.7"
+
+[package.source]
+type = "directory"
+url = "../zce_instruments"
+
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.14"
-content-hash = "c00db9e9ebbf3909fadd5aca921d8bb133a5ea3a9606ef2c8db0bec68e8c6fb9"
+content-hash = "b0c8cd79b7286fdb27bf32cb70a62bfce07eb9e6b7e7c2e295dd76b1e5464cb2"

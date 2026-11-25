@@ -59,11 +59,10 @@ src/zce_atb/
   harness.py     # BenchHarness : services em_mqtt en boucle asyncio dédiée
   preflight.py   # contrôles d'avant-session (port 1883, *IDN? phase 2)
   report.py      # phase 4 : résultats -> JSON, HTML, fiche xlsx remplie (statuts par cas du plan)
-  drivers/       # ASR-2100, NPA701 (squelettes SCPI, phase 2)
+  drivers/       # actionneurs du banc (wifi_ap) ; pilotes ASR-2100 / NPA701 dans ../zce_instruments
 tests/
   conftest.py            # fixtures station / dut / harness / fresh_boot
   oracles.py     # flags relais de la télémétrie, codes du topic errors, journal
-  drivers/asr2100.py   # source AC : consignes, sortie, coupure secteur, mesures (validé sur l'instrument)
   instruments/
     test_asr2100.py      # premier contact ASR : IDN, refus détecté, garde-fou, 230 V/50 Hz, cycle sortie
   tronc_commun/

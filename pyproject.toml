@@ -10,9 +10,8 @@ packages = [{ include = "zce_atb", from = "src" }]
 # Intersection des exigences de production-bench (<3.15) et em-mqtt (<3.14).
 python = ">=3.13,<3.14"
 pyyaml = "^6.0"
-# Instruments (phase 2) : pyvisa-py évite toute dépendance à un VISA éditeur.
-pyvisa = "^1.14"
-pyvisa-py = "^0.7"
+# Instruments (phase 2) : pilotes SCPI partagés avec production_bench (pyvisa-py, pas de VISA éditeur).
+zce-instruments = { path = "../zce_instruments", develop = true }
 # Briques internes réutilisées telles quelles (décision WATTELGO-ATB-SPEC-1.1 §1.2.2).
 production-bench = { path = "../production_bench", develop = true }
 em-mqtt = { path = "../test_env/em_mqtt", develop = true }

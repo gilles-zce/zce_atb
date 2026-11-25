@@ -1,1 +1,2 @@
-"""Pilotes SCPI des instruments du banc (phase 2 de la roadmap ATB)."""
+"""Actionneurs propres au banc de test (AP Wi-Fi). Les pilotes SCPI des
+instruments vivent dans le paquet partagé zce_instruments."""

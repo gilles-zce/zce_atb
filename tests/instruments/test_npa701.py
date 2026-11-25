@@ -11,7 +11,7 @@ import math
 
 import pytest
 
-from zce_atb.drivers.npa701 import FUNCTIONS, NpaError
+from zce_instruments import FUNCTIONS, NpaError
 
 pytestmark = pytest.mark.instruments
 

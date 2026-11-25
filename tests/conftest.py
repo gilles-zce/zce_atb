@@ -12,8 +12,7 @@ import pytest
 
 from zce_atb.config import REPO_ROOT, StationConfig, load_station
 from zce_atb.report import ReportCollector
-from zce_atb.drivers.asr2100 import Asr2100
-from zce_atb.drivers.npa701 import Npa701
+from zce_instruments import Asr2100, Npa701
 from zce_atb.drivers.wifi_ap import WifiAp
 from zce_atb.dut import Dut
 from zce_atb.harness import BenchHarness

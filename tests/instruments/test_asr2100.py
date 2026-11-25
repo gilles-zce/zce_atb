@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from zce_atb.drivers.asr2100 import AsrError, AsrSafetyError
+from zce_instruments import AsrError, AsrSafetyError
 
 pytestmark = pytest.mark.instruments
 

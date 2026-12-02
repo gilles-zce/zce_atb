@@ -22,7 +22,7 @@ import pytest
 from zce_atb.dut import BackendUris
 from zce_atb.harness import BenchHarness, HarnessTimeout
 from zce_atb.oracles import shift_uri_port
-from zce_atb.probes import wait_plug_dead, wait_reboot
+from zce_atb.probes import wait_plug_dead, wait_reboot, wait_relay
 
 pytestmark = pytest.mark.backend
 
@@ -40,6 +40,30 @@ def harness_b(station):
 
 
 PERSIST_S = 3.0           # écriture NVS après set_backend (pas d'ack réseau du firmware)
+LINK_PROBE_TIMEOUT_S = 15.0
+
+
+def _send_set_backend(station, harness, payload: dict) -> None:
+    """``set_backend`` envoyé sur un websocket PROUVÉ vivant. Le firmware ne
+    l'acquitte pas et le banc compte un envoi réussi comme délivré : sur une
+    connexion à moitié morte, la commande se perd sans erreur et ne se voit
+    qu'au reboot (vu le 2026-12-02 sur un WE : override absent, cas OK rejoué
+    seul). Juste avant, un aller-retour du relais par ce même websocket,
+    confirmé par la télémétrie, prouve que la prise reçoit nos commandes ;
+    sinon le test échoue en le disant, au lieu d'accuser la persistance (cas
+    nominal) ou de passer à tort (cas de rejet). Une seule émission par sens :
+    re-émettre masquerait le lien mort que l'on cherche à détecter."""
+    for on in (True, False):
+        harness.clear("telemetry")
+        harness.send_command({"cmd": "relay", "value": 1 if on else 0},
+                             timeout=station.timeouts.command_ack_s)
+        try:
+            wait_relay(harness, on, timeout=LINK_PROBE_TIMEOUT_S)
+        except HarnessTimeout:
+            pytest.fail(f"websocket de commandes muet : `relay {'on' if on else 'off'}` sans effet "
+                        f"en {LINK_PROBE_TIMEOUT_S:g} s juste avant set_backend — lien banc ↔ prise "
+                        f"à moitié mort (pas un défaut de set_backend)")
+    harness.send_command(payload, timeout=station.timeouts.command_ack_s)
 
 
 def _reboot_towards(dut, station, harness_from, harness_to, *, expect_telemetry: bool = True) -> None:
@@ -98,8 +122,8 @@ def test_set_backend_nominal_migration_et_retour(dut, station, harness, harness_
     # 1. Accepté, sans effet immédiat : l'état effectif reste les défauts et
     #    la prise reste servie par A (le set_backend ne prend qu'au reboot).
     import time
-    harness.send_command({"cmd": "set_backend", "broker_uri": target_broker,
-                          "websocket_uri": target_ws}, timeout=station.timeouts.command_ack_s)
+    _send_set_backend(station, harness, {"cmd": "set_backend", "broker_uri": target_broker,
+                                         "websocket_uri": target_ws})
     time.sleep(PERSIST_S)
     assert dut.backend_show() == backend_defaults
     harness.clear("telemetry")
@@ -130,9 +154,8 @@ def test_set_backend_rejet_tout_ou_rien(dut, station, harness, backend_defaults)
     pourtant valide n'est pas persisté non plus : après reboot la prise est
     toujours sur A, sans override."""
     valid_broker = shift_uri_port(backend_defaults.broker, PORT_OFFSET_B)
-    harness.send_command({"cmd": "set_backend", "broker_uri": valid_broker,
-                          "websocket_uri": "http://invalid"},
-                         timeout=station.timeouts.command_ack_s)
+    _send_set_backend(station, harness, {"cmd": "set_backend", "broker_uri": valid_broker,
+                                         "websocket_uri": "http://invalid"})
     import time
     time.sleep(PERSIST_S)
     assert dut.backend_show() == backend_defaults

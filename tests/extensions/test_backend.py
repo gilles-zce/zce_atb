@@ -139,6 +139,14 @@ def _restore_factory_defaults(dut, station, harness) -> BackendUris:
     backend courant."""
     resp = dut.cli("backend", "reset")
     assert resp.ok, f"backend reset : CR 0x{resp.status:X}"
+    # `backend reset` sans surcharge efface des clés absentes : ce n'est pas un
+    # échec d'écriture (firmware corrigé le 2026-12-02, fix/nvs-erase-not-found ;
+    # avant, ERROR_FLASH_WRITE ctx 0x1102 à chaque reset).
+    errors = _latest(harness, "errors", timeout=3)
+    flash = [e for e in (errors or {}).get("errors", []) if e.get("code") == "ERROR_FLASH_WRITE"]
+    assert not flash, (
+        f"ERROR_FLASH_WRITE après `backend reset` : {flash} — ctx 0x1102 = clé absente signalée "
+        f"à tort (firmware sans le correctif fix/nvs-erase-not-found)")
     state = dut.backend_show()
     if state.broker_overridden or state.websocket_overridden:
         harness.clear()

@@ -21,7 +21,7 @@ import pytest
 
 from zce_atb.dut import BackendUris
 from zce_atb.harness import BenchHarness, HarnessTimeout
-from zce_atb.oracles import shift_uri_port
+from zce_atb.oracles import relay_closed, shift_uri_port
 from zce_atb.probes import wait_plug_dead, wait_reboot, wait_relay
 
 pytestmark = pytest.mark.backend
@@ -64,27 +64,44 @@ def _send_set_backend(station, harness, payload: dict) -> None:
     harness.send_command(payload, timeout=station.timeouts.command_ack_s)
 
 
-def _probe_failure(harness, on: bool) -> str:
-    """Pourquoi le relais n'a pas suivi : le firmware refuse `relay on` tant
-    qu'un défaut est latché (sécurité, plug_manager.c) — un refus silencieux,
-    indiscernable d'une commande perdue sans lire les erreurs publiées (vu le
-    2026-12-02 : sonde en échec sur les deux tests). Le message `errors` est
-    retenu par le broker : on le relit pour trancher."""
-    what = f"`relay {'on' if on else 'off'}` sans effet en {LINK_PROBE_TIMEOUT_S:g} s"
+def _latest(harness, kind: str, timeout: float) -> dict | None:
+    """Dernier message ``kind`` disponible (la file rend le plus ancien :
+    un instantané d'erreurs périmé tromperait le diagnostic)."""
+    last = None
     try:
-        errors = harness.wait_for("errors", timeout=5).get("errors", [])
+        last = harness.wait_for(kind, timeout=timeout)
+        while True:
+            last = harness.wait_for(kind, timeout=0.5)
     except HarnessTimeout:
-        errors = None
+        return last
+
+
+def _probe_failure(harness, on: bool) -> str:
+    """Pourquoi le relais n'a pas suivi. Trois causes, discernables sans
+    console : la prise ne publie plus du tout (plus de télémétrie : broker
+    perdu) ; elle refuse `relay on` en silence tant qu'un défaut HIGH est
+    latché (plug_manager.c) ; ou la commande s'est perdue (websocket muet).
+    Le message `errors`, retenu, est relu dans sa DERNIÈRE version, avec le
+    contexte de chaque erreur (code esp_err pour ERROR_FLASH_WRITE)."""
+    what = f"`relay {'on' if on else 'off'}` sans effet en {LINK_PROBE_TIMEOUT_S:g} s"
+    frame = _latest(harness, "telemetry", timeout=5)
+    if frame is None:
+        return f"{what} : plus aucune télémétrie reçue — prise déconnectée du broker A"
+    seen = f"télémétrie reçue, relais {'fermé' if relay_closed(frame) else 'ouvert'}"
+    msg = _latest(harness, "errors", timeout=3)
+    errors = msg.get("errors", []) if msg is not None else None
     if errors:
-        listed = ", ".join(f"{e.get('code')} ({e.get('severity')})" for e in errors)
+        listed = ", ".join(
+            f"{e.get('code')} ({e.get('severity')}, ctx 0x{int(e.get('ctx', 0)):X})" for e in errors
+        )
         if on and any(str(e.get("severity", "")).upper() in ("HIGH", "CRITICAL") for e in errors):
-            return (f"{what} : défaut latché sur la prise — {listed} ; le firmware refuse de "
-                    f"fermer le relais jusqu'au redémarrage (reset_mcu) : état de la prise, "
-                    f"pas un défaut de set_backend")
-        return f"{what} ; erreurs actives : {listed}"
+            return (f"{what} ({seen}) : défaut latché — {listed} ; le firmware refuse de fermer "
+                    f"le relais jusqu'au redémarrage : état de la prise, pas set_backend")
+        return (f"{what} ({seen}) ; aucun défaut latché, erreurs actives : {listed} — "
+                f"commande relais non reçue (websocket muet)")
     state = "aucune erreur active" if errors == [] else "message errors non reçu"
-    return (f"{what} ({state}) juste avant set_backend — websocket de commandes à moitié mort "
-            f"(pas un défaut de set_backend)")
+    return (f"{what} ({seen}, {state}) — commande relais non reçue : websocket de commandes "
+            f"à moitié mort (pas un défaut de set_backend)")
 
 
 def _reboot_towards(dut, station, harness_from, harness_to, *, expect_telemetry: bool = True) -> None:

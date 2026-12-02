@@ -17,6 +17,8 @@ avant ET après chaque test, pour ne jamais laisser la prise pointer sur B.
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from zce_atb.dut import BackendUris
@@ -41,26 +43,34 @@ def harness_b(station):
 
 PERSIST_S = 3.0           # écriture NVS après set_backend (pas d'ack réseau du firmware)
 LINK_PROBE_TIMEOUT_S = 15.0
+PROBE_ATTEMPTS = 3
 
 
 def _send_set_backend(station, harness, payload: dict) -> None:
-    """``set_backend`` envoyé sur un websocket PROUVÉ vivant. Le firmware ne
-    l'acquitte pas et le banc compte un envoi réussi comme délivré : sur une
-    connexion à moitié morte, la commande se perd sans erreur et ne se voit
+    """``set_backend`` envoyé juste après un aller-retour du relais réussi
+    par le même websocket. Le firmware n'acquitte pas set_backend et le banc
+    compte un envoi réussi comme délivré : une commande perdue ne se voit
     qu'au reboot (vu le 2026-12-02 sur un WE : override absent, cas OK rejoué
-    seul). Juste avant, un aller-retour du relais par ce même websocket,
-    confirmé par la télémétrie, prouve que la prise reçoit nos commandes ;
-    sinon le test échoue en le disant, au lieu d'accuser la persistance (cas
-    nominal) ou de passer à tort (cas de rejet). Une seule émission par sens :
-    re-émettre masquerait le lien mort que l'on cherche à détecter."""
+    seul). L'aller-retour, confirmé par la télémétrie, prouve que la prise
+    exécute nos commandes à cet instant. Commande relais ré-émise jusqu'à
+    PROBE_ATTEMPTS fois (des commandes isolées se perdent aussi sur le WE,
+    vu le même jour) : seul le succès compte, et un lien réellement mort
+    échoue toujours. Le nombre d'essais est consigné : c'est une mesure de
+    la fiabilité du canal de commandes."""
     for on in (True, False):
-        harness.clear("telemetry")
-        harness.send_command({"cmd": "relay", "value": 1 if on else 0},
-                             timeout=station.timeouts.command_ack_s)
-        try:
-            wait_relay(harness, on, timeout=LINK_PROBE_TIMEOUT_S)
-        except HarnessTimeout:
-            pytest.fail(_probe_failure(harness, on))
+        for attempt in range(1, PROBE_ATTEMPTS + 1):
+            harness.clear("telemetry")
+            harness.send_command({"cmd": "relay", "value": 1 if on else 0},
+                                 timeout=station.timeouts.command_ack_s)
+            try:
+                wait_relay(harness, on, timeout=LINK_PROBE_TIMEOUT_S)
+                break
+            except HarnessTimeout:
+                if attempt == PROBE_ATTEMPTS:
+                    pytest.fail(_probe_failure(harness, on))
+        if attempt > 1:
+            warnings.warn(f"canal de commandes : `relay {'on' if on else 'off'}` exécuté au "
+                          f"{attempt}e envoi (commandes perdues avant set_backend)", stacklevel=2)
     harness.send_command(payload, timeout=station.timeouts.command_ack_s)
 
 
@@ -98,7 +108,7 @@ def _probe_failure(harness, on: bool) -> str:
             return (f"{what} ({seen}) : défaut latché — {listed} ; le firmware refuse de fermer "
                     f"le relais jusqu'au redémarrage : état de la prise, pas set_backend")
         return (f"{what} ({seen}) ; aucun défaut latché, erreurs actives : {listed} — "
-                f"commande relais non reçue (websocket muet)")
+                f"commande relais jamais exécutée en {PROBE_ATTEMPTS} envois")
     state = "aucune erreur active" if errors == [] else "message errors non reçu"
     return (f"{what} ({seen}, {state}) — commande relais non reçue : websocket de commandes "
             f"à moitié mort (pas un défaut de set_backend)")

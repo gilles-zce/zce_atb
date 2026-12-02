@@ -60,10 +60,31 @@ def _send_set_backend(station, harness, payload: dict) -> None:
         try:
             wait_relay(harness, on, timeout=LINK_PROBE_TIMEOUT_S)
         except HarnessTimeout:
-            pytest.fail(f"websocket de commandes muet : `relay {'on' if on else 'off'}` sans effet "
-                        f"en {LINK_PROBE_TIMEOUT_S:g} s juste avant set_backend — lien banc ↔ prise "
-                        f"à moitié mort (pas un défaut de set_backend)")
+            pytest.fail(_probe_failure(harness, on))
     harness.send_command(payload, timeout=station.timeouts.command_ack_s)
+
+
+def _probe_failure(harness, on: bool) -> str:
+    """Pourquoi le relais n'a pas suivi : le firmware refuse `relay on` tant
+    qu'un défaut est latché (sécurité, plug_manager.c) — un refus silencieux,
+    indiscernable d'une commande perdue sans lire les erreurs publiées (vu le
+    2026-12-02 : sonde en échec sur les deux tests). Le message `errors` est
+    retenu par le broker : on le relit pour trancher."""
+    what = f"`relay {'on' if on else 'off'}` sans effet en {LINK_PROBE_TIMEOUT_S:g} s"
+    try:
+        errors = harness.wait_for("errors", timeout=5).get("errors", [])
+    except HarnessTimeout:
+        errors = None
+    if errors:
+        listed = ", ".join(f"{e.get('code')} ({e.get('severity')})" for e in errors)
+        if on and any(str(e.get("severity", "")).upper() in ("HIGH", "CRITICAL") for e in errors):
+            return (f"{what} : défaut latché sur la prise — {listed} ; le firmware refuse de "
+                    f"fermer le relais jusqu'au redémarrage (reset_mcu) : état de la prise, "
+                    f"pas un défaut de set_backend")
+        return f"{what} ; erreurs actives : {listed}"
+    state = "aucune erreur active" if errors == [] else "message errors non reçu"
+    return (f"{what} ({state}) juste avant set_backend — websocket de commandes à moitié mort "
+            f"(pas un défaut de set_backend)")
 
 
 def _reboot_towards(dut, station, harness_from, harness_to, *, expect_telemetry: bool = True) -> None:

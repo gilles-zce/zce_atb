@@ -35,6 +35,7 @@ SETTLE_S = 3.0            # télémétrie chaque seconde, métrologie Tuya ~1 s 
 APPLY_TIMEOUT_S = 15.0    # DP16 suit en ~1 s quand la commande est appliquée
 MIN_LOAD_CURRENT_A = 0.5  # en dessous, la charge n'est pas branchée
 LOAD_SEEN_TIMEOUT_S = 30.0  # EM : rapports V/I/P du MCU Tuya par rafales (~10 s)
+SETTLED_TIMEOUT_S = 30.0    # trame aux RMS stabilisés (STPM32 juste démarré)
 
 
 def _relay(harness, dut, station, on: bool) -> dict:
@@ -85,14 +86,29 @@ def test_telemetrie_sous_charge_contre_npa(dut, station, harness, npa, asr_outpu
     # rapports du MCU Tuya toutes les ~10 s) : on attend la trame où elle la
     # voit, et on n'échoue que si elle ne la voit jamais.
     try:
-        frame = harness.wait_for("telemetry", predicate=lambda f: relay_closed(f)
-                                 and f["current_A"] >= MIN_LOAD_CURRENT_A, timeout=LOAD_SEEN_TIMEOUT_S)
+        harness.wait_for("telemetry", predicate=lambda f: relay_closed(f)
+                         and f["current_A"] >= MIN_LOAD_CURRENT_A, timeout=LOAD_SEEN_TIMEOUT_S)
     except HarnessTimeout:
         last = harness.wait_for("telemetry", timeout=5)
         pytest.fail(f"la prise ne voit pas la charge {LOAD_SEEN_TIMEOUT_S:g} s après la fermeture "
                     f"(télémétrie I={last['current_A']} A P={last['power_W']} W) alors que le NPA "
                     f"mesure {ref.current_a:.3f} A / {abs(ref.power_w):.0f} W : canal courant de "
                     f"la prise hors service (GE : STPM32 Irms ≈ 0 ; EM : MCU Tuya muet)")
+    # Puis la trame STABILISÉE : juste après un démarrage du STPM32 (prise
+    # remise sous tension par le cycle de sortie de l'ASR quelques tests plus
+    # tôt), ses registres RMS montent plus lentement que la puissance — vu le
+    # 2026-12-02 sur un WE : V=184,4 V I=0,887 A mais P=255,7 W juste, pour
+    # 229,7 V / 1,10 A au NPA. On attend que la tension rejoigne le NPA ; une
+    # erreur permanente échoue toujours, au délai, sur la dernière trame.
+    try:
+        frame = harness.wait_for(
+            "telemetry",
+            predicate=lambda f: relay_closed(f)
+            and abs(f["voltage_V"] - ref.voltage_v) <= tol.voltage_v,
+            timeout=SETTLED_TIMEOUT_S,
+        )
+    except HarnessTimeout:
+        frame = harness.wait_for("telemetry", predicate=relay_closed, timeout=5)
     ref = npa.measure()                   # relecture synchrone de la trame retenue
     # Le signe de P est une convention du circuit de mesure (manuel NPA §4 :
     # COM est la masse commune, le shunt interne est entre A et COM) et, sur

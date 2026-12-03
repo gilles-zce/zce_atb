@@ -75,7 +75,8 @@ tests/
     test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
     test_voltage.py      # §9 EM : suivi de tension vs NPA, déclenchements par seuils Tuya DP18 (ASR)
   bootstrap/
-    test_phase1.py       # matrice bootstrap, lignes 1 (jusqu'à P4), 3, 4, 4b, 4c, 5, 10 contre le mock
+    test_phase1.py       # matrice bootstrap, lignes 1 (jusqu'à P3), 3, 4, 4b, 4c, 5, 10
+    test_phase2.py       # lignes 1 complète, 2, 6, 6b, 7, 8, 9, 9b, 9c, 9d, 11 (mock enrichi)
     test_replay.py       # rejeu hors carte des consoles de la phase 1 manuelle
   drivers/wifi_ap.py   # AP pilotable : hostapd sur le SBC par SSH (§5.4) ; scripts/sbc/ pour le Pi
 ```
@@ -112,9 +113,19 @@ MAC connue est servie en rejeu idempotent, même fenêtre fermée) et retirer
 les uuid du pool (ligne 4, avec le mock arrêté). Après chaque test, les
 conteneurs arrêtés sont relancés et le Wi-Fi atelier rétabli.
 
-Contre le mock, le déroulé nominal s'arrête en `P4|FAIL|cause=RELAY_CONNECT`
-(certificat client fixe) : c'est l'arrêt attendu. Les lignes 6, 6b, 8 et la
-suite de la ligne 1 demandent la phase 2. Sorties : console archivée dans
+Contre le mock simple, le déroulé nominal s'arrête en
+`P4|FAIL|cause=RELAY_CONNECT` (certificat client fixe) : c'est l'arrêt
+attendu, et `test_phase2.py` est sauté. Le **mock enrichi**
+(`secure_firmware_delivery`, branche `feat/mock-matrix-faults`,
+`mock-upstream/mock_matrix.py`) est détecté en début de session : il signe la
+CSR, répond l'uuid du claim, émet l'identité de production, sert les images
+`payload_image` (produit du modèle armé) et `wrong_image` (ligne 9) copiées
+par `docker cp`, et ses défauts injectables (`/mock/faults`, par `docker
+exec`) produisent les lignes 6 à 11. La ligne 1 complète va jusqu'au boot du
+firmware produit ; chaque remise à zéro efface aussi `otadata`, la carte
+repart donc sur le bootstrap. Reste propre à une vraie autorité (séquestre
+Vault, certificats step-ca) : une passe des lignes 1 et 2 en
+`stack: authority`. Sorties : console archivée dans
 `log/<stamp>-bootstrap-<MAC>.log`, rapport JSON et HTML de la passe.
 
 `test_replay.py` rejoue hors carte les consoles relevées à la main : il

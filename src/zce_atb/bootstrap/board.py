@@ -25,6 +25,9 @@ class Board:
                  golden: Path, mac: str) -> None:
         self.cfg, self.console, self.flasher = cfg, console, flasher
         self.golden, self.mac = golden, mac
+        # Mock enrichi (mock_matrix.py) : il signe la CSR, P4 aboutit. Renseigné
+        # par la session ; False = mock simple, arrêt attendu en P4.
+        self.matrix_mock = False
 
     @property
     def t(self):
@@ -33,11 +36,12 @@ class Board:
     # -- préparation ---------------------------------------------------------------
 
     def fresh(self, golden: bool = True) -> int:
-        """Carte neuve : nvs_creds, nvs_key et nvs effacées, image dorée écrite
-        (ou non, ligne 10), puis reset. Renvoie le repère du premier boot.
-        L'état serveur doit être prêt AVANT cet appel."""
+        """Carte neuve : nvs_creds, nvs_key, nvs et otadata effacées (une carte
+        passée sur le firmware produit repart sur le bootstrap en ota_0), image
+        dorée écrite (ou non, ligne 10), puis reset. Renvoie le repère du
+        premier boot. L'état serveur doit être prêt AVANT cet appel."""
         with self.console.released():
-            self.flasher.erase("nvs_creds", "nvs_key", "nvs")
+            self.flasher.erase("nvs_creds", "nvs_key", "nvs", "otadata")
             if golden:
                 self.flasher.write_golden(self.golden)
         return self.console.reset()
@@ -88,9 +92,11 @@ class Board:
         assert m.step == "P3" and m.event == "OK", f"{m.step}|{m.event}|{m.detail_raw}"
 
     def expect_p4_stop(self, since: int) -> None:
-        """Arrêt attendu après P3 selon la pile : contre le mock, la poignée de
-        main mTLS échoue (certificat fixe, clé qui n'est pas celle de la carte)."""
-        if self.cfg.stack != "mock":
+        """Arrêt attendu après P3 selon la pile : contre le mock simple, la
+        poignée de main mTLS échoue (certificat fixe, clé qui n'est pas celle de
+        la carte). Contre le mock enrichi ou l'autorité, rien n'est attendu ici :
+        la carte poursuit, et la remise à zéro suivante l'interrompt."""
+        if self.cfg.stack != "mock" or self.matrix_mock:
             return
         m = self.console.wait_outcome("P4", self.t.stage_s, since)
         assert (m.step, m.event, m.detail.get("cause")) == ("P4", "FAIL", "RELAY_CONNECT"), \
@@ -104,3 +110,58 @@ class Board:
         self.expect_through_p3(since)
         self.expect_p4_stop(since)
         return claim
+
+    # -- phase 2 : Stage B, B2, C ------------------------------------------------------
+
+    def expect_stage_b(self, since: int) -> None:
+        """P4 réussi, clé NVS posée dans nvs_key, nvs_creds scellée (Change 10)."""
+        m = self.console.wait_outcome("P4", self.t.stage_s, since)
+        assert (m.step, m.event) == ("P4", "OK") and m.detail.get("uuid_match") == "1", \
+            f"P4|OK|uuid_match=1 attendu, obtenu {m.step}|{m.event}|{m.detail_raw}"
+        self.console.wait_marker("P5", "START", 5, since)
+        self.console.wait_text(r"NVS key laid down in nvs_key", self.t.stage_s, since)
+        self.console.wait_text(r"nvs_creds sealed", self.t.stage_s, since)
+        m = self.console.wait_outcome("P5", self.t.stage_s, since)
+        assert (m.step, m.event, m.detail) == ("P5", "OK", {"nvs_key": "written", "creds": "encrypted"}), \
+            f"{m.step}|{m.event}|{m.detail_raw}"
+
+    def expect_stage_b_skipped(self, since: int) -> None:
+        """Reprise : clé déjà posée et nvs_creds scellée, pas de second /provision-secrets."""
+        self.console.wait_text(r"NVS key already in place and nvs_creds sealed - Stage B skipped",
+                               self.t.stage_s, since)
+        m = self.console.wait_outcome("P4", self.t.stage_s, since)
+        assert (m.step, m.event, m.detail.get("skipped")) == ("P4", "OK", "key_present"), m.detail_raw
+        m = self.console.wait_outcome("P5", self.t.stage_s, since)
+        assert (m.event, m.detail) == ("OK", {"nvs_key": "kept_existing", "creds": "encrypted"}), \
+            f"{m.step}|{m.event}|{m.detail_raw}"
+
+    def expect_identity(self, since: int) -> str:
+        """Stage B2 : identité de production émise ; renvoie la date until=."""
+        self.console.wait_marker("P5", "PROGRESS", self.t.stage_s, since, prodid="start")
+
+        def done(ln):
+            m = ln.marker
+            return m is not None and ((m.step == "P5" and m.detail.get("prodid") in ("ok", "fail"))
+                                      or m.event == "FAIL")
+        m = self.console.wait(done, self.t.identity_s, since, "ZCE_PROV|P5|PROGRESS|prodid=ok/fail").marker
+        assert m.detail.get("prodid") == "ok", f"{m.step}|{m.event}|{m.detail_raw}"
+        return m.detail.get("until", "")
+
+    def expect_stage_c(self, since: int, product: str) -> None:
+        """Payload en clair, garde produit, DONE, puis boot du firmware produit."""
+        self.console.wait_marker("P6", "START", self.t.stage_s, since)
+        self.console.wait_text(rf"product verified: {re.escape(product)}\b", self.t.payload_s, since)
+        m = self.console.wait_outcome("P6", self.t.payload_s, since)
+        assert (m.step, m.event, m.detail.get("sha256")) == ("P6", "OK", "match"), \
+            f"{m.step}|{m.event}|{m.detail_raw}"
+        self.console.wait_marker("DONE", "OK", self.t.stage_s, since)
+        self.console.wait_text(rf"Project name:\s+{re.escape(product)}\b", self.t.product_boot_s, since)
+
+    def expect_payload_refused(self, since: int, why: str) -> None:
+        """P6 refusé (mauvais produit, payload pré-chiffré) : DIGEST_MISMATCH et arrêt."""
+        self.console.wait_marker("P6", "START", self.t.stage_s, since)
+        self.console.wait_text(why, self.t.payload_s, since)
+        m = self.console.wait_outcome("P6", self.t.payload_s, since)
+        assert (m.step, m.event, m.detail.get("cause")) == ("P6", "FAIL", "DIGEST_MISMATCH"), \
+            f"{m.step}|{m.event}|{m.detail_raw}"
+        self.expect_halt(since, "payload installation failed")

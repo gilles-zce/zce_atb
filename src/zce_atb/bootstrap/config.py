@@ -24,6 +24,8 @@ class Partitions:
     nvs_creds: tuple[int, int] = (0x814000, 0x6000)
     nvs_key: tuple[int, int] = (0x800000, 0x1000)
     nvs: tuple[int, int] = (0x11000, 0x6000)
+    otadata: tuple[int, int] = (0x17000, 0x2000)   # effacée : la carte repart sur ota_0 (bootstrap)
+    ota_1: tuple[int, int] = (0x410000, 0x1000)    # début de la cible du payload (effacée après refus)
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,10 @@ class BootstrapTimeouts:
     stage_s: float = 60.0           # une étape P1..P4 (SNTP compris : jusqu'à 15 s)
     unreachable_s: float = 150.0    # 5 x (15 s de connexion + 5 s) : ligne 4c
     floor_wifi_s: float = 60.0      # 5 reconnexions au Wi-Fi atelier : ligne 4b
+    payload_s: float = 180.0        # téléchargement et installation de l'image produit (P6)
+    identity_s: float = 120.0       # 5 tentatives /identity/issue : ligne 7
+    product_boot_s: float = 30.0    # DONE -> boot du firmware produit
+    ott_ttl_s: int = 20             # TTL imposé au mock pour la ligne 6 (au lieu de 5 min)
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,8 @@ class BootstrapConfig:
     bad_floor_ssid: str = "ZCE-ATB-NO-SUCH-AP"   # ligne 4b : SSID inexistant par défaut,
     bad_floor_password: str = "wrong-password-0"  # ou un second AP réel avec un mauvais mot de passe
     stack: str = "mock"                     # mock | authority : ce que l'on attend en P4
+    payload_image: Path | None = None       # image produit du modèle armé (lignes 1, 2, reprises de 7, 9, 9d)
+    wrong_image: Path | None = None         # image valide d'un AUTRE produit (ligne 9), ex. firmware_bootstrap.bin
     partitions: Partitions = field(default_factory=Partitions)
     containers: Containers = field(default_factory=Containers)
     timeouts: BootstrapTimeouts = field(default_factory=BootstrapTimeouts)
@@ -91,7 +99,12 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
             nvs_creds=_pair(parts.get("nvs_creds"), Partitions.nvs_creds),
             nvs_key=_pair(parts.get("nvs_key"), Partitions.nvs_key),
             nvs=_pair(parts.get("nvs"), Partitions.nvs),
+            otadata=_pair(parts.get("otadata"), Partitions.otadata),
+            ota_1=_pair(parts.get("ota_1"), Partitions.ota_1),
         )
+        for key in ("payload_image", "wrong_image"):
+            if raw.get(key):
+                raw[key] = Path(raw[key])
         cfg = BootstrapConfig(
             floor_password=password,
             root_ca=Path(raw.pop("root_ca")),
@@ -106,4 +119,8 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
         raise StationConfigError(f"bootstrap.stack={cfg.stack!r} (attendu : mock | authority)")
     if not cfg.root_ca.is_file():
         raise StationConfigError(f"bootstrap.root_ca introuvable : {cfg.root_ca}")
+    for key in ("payload_image", "wrong_image"):
+        path = getattr(cfg, key)
+        if path is not None and not path.is_file():
+            raise StationConfigError(f"bootstrap.{key} introuvable : {path}")
     return cfg

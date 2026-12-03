@@ -17,8 +17,8 @@ from zce_atb.bootstrap import station as docker_ctl
 from zce_atb.bootstrap.board import Board
 from zce_atb.bootstrap.config import BootstrapConfig, load_bootstrap
 from zce_atb.bootstrap.console import BoardConsole
-from zce_atb.bootstrap.flash import Flasher, build_golden
-from zce_atb.bootstrap.station import FactoryStation, StationError
+from zce_atb.bootstrap.flash import Flasher, build_golden, image_product
+from zce_atb.bootstrap.station import FactoryStation, MockControl, StationError
 from zce_atb.config import REPO_ROOT
 from zce_atb.report import _git_head
 
@@ -26,9 +26,26 @@ from zce_atb.report import _git_head
 class Bench:
     """Ce dont un test de la matrice a besoin, en un objet."""
 
-    def __init__(self, cfg: BootstrapConfig, board: Board, station: FactoryStation) -> None:
-        self.cfg, self.board, self.station = cfg, board, station
+    def __init__(self, cfg: BootstrapConfig, board: Board, station: FactoryStation,
+                 mock: MockControl, workdir) -> None:
+        self.cfg, self.board, self.station, self.mock = cfg, board, station, mock
         self.console = board.console
+        self.workdir = workdir          # lectures de partitions, images
+        self.product: str | None = None  # produit de payload_image, servi par le mock enrichi
+
+    @property
+    def matrix_mock(self) -> bool:
+        return self.board.matrix_mock
+
+    def require_matrix_mock(self) -> None:
+        if not self.matrix_mock:
+            pytest.skip("mock enrichi requis (secure_firmware_delivery, mock-upstream/mock_matrix.py)")
+
+    def require_product(self) -> str:
+        self.require_matrix_mock()
+        if self.product is None:
+            pytest.skip("bootstrap.payload_image non renseigné : image produit du modèle armé")
+        return self.product
 
     def wait_stack_ready(self, timeout: float = 30.0) -> None:
         """Après un redémarrage de conteneur : proxy et factory-app répondent,
@@ -60,6 +77,8 @@ class Bench:
         if restarted:
             self.wait_stack_ready()
         self.station.restore_wifi()
+        if self.matrix_mock:
+            self.mock.reset()
 
 
 @pytest.fixture(scope="session")
@@ -94,14 +113,26 @@ def bench(request, bootstrap_cfg: BootstrapConfig):
     golden = build_golden(cfg, log_dir / f"{stamp}-bootstrap-golden")
     console = BoardConsole(cfg.port, cfg.baudrate, log_dir / f"{stamp}-bootstrap-{mac.replace(':', '')}.log")
     console.open()
-    bench = Bench(cfg, Board(cfg, console, flasher, golden, mac), station)
+    mock = MockControl(cfg)
+    bench = Bench(cfg, Board(cfg, console, flasher, golden, mac), station, mock,
+                  log_dir / f"{stamp}-bootstrap-work")
+    bench.workdir.mkdir(parents=True, exist_ok=True)
+    if cfg.stack == "mock" and mock.supported():
+        bench.board.matrix_mock = True
+        mock.reset()
+        if cfg.payload_image is not None:
+            bench.product = image_product(cfg.payload_image)
+            mock.upload(cfg.payload_image, f"{bench.product}.bin")
+        if cfg.wrong_image is not None:
+            mock.upload(cfg.wrong_image, "wrong_product.bin")
 
     collector = request.config._zce_report
     collector.meta.product = "bootstrap"
     collector.meta.serial = f"bootstrap-{mac.replace(':', '')}"
     collector.meta.bench_commit = _git_head(REPO_ROOT)
     collector.meta.markers_expr = request.config.getoption("-m") or ""
-    collector.meta.bench_name = f"Matrice bootstrap ({cfg.stack})"
+    collector.meta.bench_name = (f"Matrice bootstrap ({cfg.stack}"
+                                 f"{', mock enrichi' if bench.matrix_mock else ''})")
     yield bench
     try:
         bench.heal()

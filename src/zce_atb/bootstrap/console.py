@@ -137,6 +137,17 @@ class BoardConsole:
         self._ser.rts = False
         return mark
 
+    def hold_reset(self, seconds: float) -> int:
+        """Carte maintenue en reset (EN bas) pendant ``seconds``, l'équivalent
+        d'une carte éteinte ; renvoie le repère du boot qui suit."""
+        assert self._ser is not None, "console fermée"
+        self._ser.dtr = False
+        self._ser.rts = True
+        time.sleep(seconds)
+        mark = self.mark()
+        self._ser.rts = False
+        return mark
+
     # -- lecture ----------------------------------------------------------------
 
     def mark(self) -> int:

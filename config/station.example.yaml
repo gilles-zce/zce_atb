@@ -86,7 +86,13 @@ bootstrap:
   gateway_url: null                   # null = https://<hôte de prod_url>:9443
   root_ca: C:/workspace/secure_firmware_delivery/prod-proxy/test-pki/root_ca.crt
   mgmt_url: http://127.0.0.1:8080     # API de gestion (lié en local)
-  stack: mock                         # mock | authority : arrêt attendu en P4 contre le mock
+  stack: mock                         # mock | authority. Mock simple : arrêt attendu en P4 ;
+                                      # mock enrichi (mock_matrix.py, détecté) : phase 2 jouable
+  payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
+                                      # image produit du modèle armé (lignes 1, 2, reprises 7/9/9d) ;
+                                      # ZCE_PLUG main >= 351e9a6 (ouverture de nvs_creds scellée)
+  wrong_image: C:/workspace/firmware_bootstrap/build/firmware_bootstrap.bin
+                                      # image valide d'un autre produit : ligne 9 (garde produit)
   model: WE                           # modèle armé ; la release servie en dépend (phase 2)
   arm_count: 5
   floor_ssid: Alacrite                # Wi-Fi atelier rétabli après chaque test
@@ -101,6 +107,8 @@ bootstrap:
     nvs_creds: [0x814000, 0x6000]
     nvs_key: [0x800000, 0x1000]
     nvs: [0x11000, 0x6000]
+    otadata: [0x17000, 0x2000]        # effacée à chaque remise à zéro : retour sur le bootstrap
+    ota_1: [0x410000, 0x1000]         # début de la cible du payload (contrôle d'effacement)
   containers:
     factory_app: zce-factory-app
     proxy: zce-proxy
@@ -111,3 +119,7 @@ bootstrap:
     stage_s: 60                       # SNTP compris (jusqu'à 15 s quand pool.ntp.org ne répond pas)
     unreachable_s: 150                # ligne 4c : 5 x (15 s + 5 s)
     floor_wifi_s: 60
+    payload_s: 180                    # téléchargement et installation de l'image produit
+    identity_s: 120                   # ligne 7 : 5 tentatives /identity/issue
+    product_boot_s: 30
+    ott_ttl_s: 20                     # ligne 6 : TTL imposé au mock (carte tenue en reset 25 s)

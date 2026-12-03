@@ -70,10 +70,26 @@ class Flasher:
         offset = self.cfg.partitions.nvs_creds[0]
         self._esptool("write_flash", hex(offset), str(image), what="écriture de l'image dorée")
 
+    def is_blank(self, name: str, workdir: Path) -> bool:
+        """Partition entièrement à 0xFF (jamais écrite ou effacée)."""
+        data = self.read(name, workdir / f"{name}.bin")
+        return data.count(0xFF) == len(data)
+
     def read(self, name: str, dest: Path) -> bytes:
         offset, size = getattr(self.cfg.partitions, name)
         self._esptool("read_flash", hex(offset), hex(size), str(dest), what=f"lecture de {name}")
         return dest.read_bytes()
+
+
+def image_product(path: Path) -> str:
+    """``esp_app_desc_t.project_name`` d'une image ESP-IDF : le produit qu'elle
+    porte, donc le nom sous lequel le mock la sert (<produit>.bin)."""
+    head = path.read_bytes()[:0x100]
+    if not head or head[0] != 0xE9:
+        raise FlashError(f"{path} n'est pas une image ESP-IDF (octet magique {head[:1].hex()})")
+    # en-tête d'image (24 o) + en-tête de segment (8 o), puis le descripteur :
+    # magic, secure_version, reserv1[2], version[32], project_name[32]
+    return head[0x50:0x70].split(b"\0", 1)[0].decode("ascii")
 
 
 def _run(cmd: list[str], what: str) -> str:

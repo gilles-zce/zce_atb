@@ -106,6 +106,45 @@ def docker(*args: str, merge_stderr: bool = False) -> str:
     return proc.stdout + (proc.stderr if merge_stderr else "")
 
 
+class MockControl:
+    """Défauts injectables et images du mock enrichi (secure_firmware_delivery,
+    mock-upstream/mock_matrix.py). Le mock ne publie aucun port : on passe
+    par ``docker exec`` sur le réseau interne, que le proxy ne relaie pas."""
+
+    def __init__(self, cfg: BootstrapConfig) -> None:
+        self.name = cfg.containers.mock
+
+    def _faults(self, method: str, body: dict | None = None) -> dict:
+        script = ("import json,sys,urllib.request as u;"
+                  "d=sys.argv[2].encode() if sys.argv[2] else None;"
+                  "r=u.Request('http://127.0.0.1:8001/mock/faults',data=d,method=sys.argv[1],"
+                  "headers={'Content-Type':'application/json'});"
+                  "print(u.urlopen(r,timeout=5).read().decode())")
+        out = docker("exec", self.name, "python3", "-c", script, method,
+                     json.dumps(body) if body is not None else "")
+        return json.loads(out)
+
+    def supported(self) -> bool:
+        try:
+            self._faults("GET")
+            return True
+        except (StationError, ValueError):
+            return False
+
+    def set(self, **faults) -> dict:
+        return self._faults("POST", faults)
+
+    def reset(self) -> dict:
+        return self._faults("DELETE")
+
+    def upload(self, image, name: str) -> None:
+        docker("cp", str(image), f"{self.name}:/payloads/{name}")
+
+    def log_lines(self, since: str, needle: str) -> list[str]:
+        out = docker("logs", "--since", since, self.name, merge_stderr=True)
+        return [ln for ln in out.splitlines() if needle in ln]
+
+
 def container_running(name: str) -> bool:
     try:
         return docker("inspect", "-f", "{{.State.Running}}", name).strip() == "true"

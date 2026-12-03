@@ -132,3 +132,68 @@ def test_replay_failure_before_p3_is_reported(tmp_path):
     board = _board(tmp_path, NOT_ARMED)
     with pytest.raises(AssertionError, match="BOOT"):
         board.expect_through_p3(0)
+
+
+# Phase 2 : pas encore de console réelle, lignes construites sur les formats
+# du firmware (ecdsa_keygen.c, nvs_key_store.c, creds_seal.c, payload_client.c).
+STAGES_BC = """\
+ZCE_PROV|8|P3|OK|-
+ZCE_PROV|9|P4|START|-
+I (9001) BOOTSTRAP_FW: secrets received over mTLS: uuid=03673271-f5a3-4382-aea4-1755d1014b92, NVS key=64 bytes (redacted)
+ZCE_PROV|10|P4|OK|uuid_match=1
+ZCE_PROV|11|P5|START|-
+I (9100) nvs_key_store: NVS key laid down in nvs_key @ 0x800000 (64 bytes + CRC, read back OK)
+I (9300) creds_seal: nvs_creds sealed: provisioning and identities now encrypted
+ZCE_PROV|12|P5|OK|nvs_key=written;creds=encrypted
+ZCE_PROV|13|P5|PROGRESS|prodid=start
+ZCE_PROV|14|P5|PROGRESS|prodid=ok;until=2027-12-03T16:00:00Z
+I (12000) BOOTSTRAP_FW: fetching production payload for serial ZCE-WE-03673271f5a34382ae...
+ZCE_PROV|15|P6|START|-
+I (30000) payload_client: product verified: ZCE_PLUG_mqtt_n16r8 1.14.0 for model WE
+ZCE_PROV|16|P6|OK|sha256=match
+ZCE_PROV|17|DONE|OK|-
+I (334) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+"""
+
+RESUMED_B = """\
+I (6465) BOOTSTRAP_FW: device already enrolled (identity found in NVS)
+I (6466) BOOTSTRAP_FW: NVS key already in place and nvs_creds sealed - Stage B skipped
+ZCE_PROV|2|P4|OK|skipped=key_present
+ZCE_PROV|3|P5|OK|nvs_key=kept_existing;creds=encrypted
+"""
+
+REFUSED_C = """\
+ZCE_PROV|15|P6|START|-
+E (30000) payload_client: product mismatch: image is 'firmware_bootstrap', serial ZCE-WE-03673271f5a34382ae requires 'ZCE_PLUG_mqtt_n16r8' - refusing
+ZCE_PROV|16|P6|FAIL|cause=DIGEST_MISMATCH
+E (30010) BOOTSTRAP_FW: halted: payload installation failed - see above
+"""
+
+
+def test_replay_stages_b_b2_c(tmp_path):
+    board = _board(tmp_path, STAGES_BC)
+    board.expect_stage_b(0)
+    assert board.expect_identity(0) == "2027-12-03T16:00:00Z"
+    board.expect_stage_c(0, "ZCE_PLUG_mqtt_n16r8")
+
+
+def test_replay_stage_c_wrong_product_is_reported(tmp_path):
+    board = _board(tmp_path, STAGES_BC)
+    with pytest.raises(ConsoleTimeout, match="product verified: ZCE_PLUG_ocpp_n16r8"):
+        board.console.wait_text(r"product verified: ZCE_PLUG_ocpp_n16r8\b", 0.2, 0)
+
+
+def test_replay_stage_b_skipped(tmp_path):
+    board = _board(tmp_path, RESUMED_B)
+    board.expect_stage_b_skipped(0)
+
+
+def test_replay_payload_refused(tmp_path):
+    board = _board(tmp_path, REFUSED_C)
+    board.expect_payload_refused(0, r"product mismatch: image is '")
+
+
+def test_replay_matrix_mock_does_not_expect_p4_failure(tmp_path):
+    board = _board(tmp_path, STAGES_BC)
+    board.matrix_mock = True
+    board.expect_p4_stop(0)          # P4|OK : aucune attente d'échec avec le mock enrichi

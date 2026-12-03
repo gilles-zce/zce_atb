@@ -60,6 +60,7 @@ src/zce_atb/
   preflight.py   # contrôles d'avant-session (port 1883, *IDN? phase 2)
   report.py      # phase 4 : résultats -> JSON, HTML, fiche xlsx remplie (statuts par cas du plan)
   drivers/       # actionneurs du banc (wifi_ap) ; pilotes ASR-2100 / NPA701 dans ../zce_instruments
+  bootstrap/     # matrice du firmware bootstrap : console série + reset, esptool, factory-app, Docker
 tests/
   conftest.py            # fixtures station / dut / harness / fresh_boot
   oracles.py     # flags relais de la télémétrie, codes du topic errors, journal
@@ -73,6 +74,9 @@ tests/
     test_backend.py      # §8 set_backend : migration A→B et retour, rejet tout-ou-rien
     test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
     test_voltage.py      # §9 EM : suivi de tension vs NPA, déclenchements par seuils Tuya DP18 (ASR)
+  bootstrap/
+    test_phase1.py       # matrice bootstrap, lignes 1 (jusqu'à P4), 3, 4, 4b, 4c, 5, 10 contre le mock
+    test_replay.py       # rejeu hors carte des consoles de la phase 1 manuelle
   drivers/wifi_ap.py   # AP pilotable : hostapd sur le SBC par SSH (§5.4) ; scripts/sbc/ pour le Pi
 ```
 
@@ -88,6 +92,33 @@ tests/
   relie chaque test aux cas de la fiche (un cas est OK si tous ses tests
   passent, NOK dès qu'un échoue, N/A si tous sont sautés, « Non testé »
   s'il n'a pas de test — CNX-09 OTA reste manuel).
+
+## Matrice du firmware bootstrap
+
+`poetry run pytest -m bootstrap` joue les lignes de
+`firmware_bootstrap/docs/test_matrix_v2.md` sur une carte de développement
+(port série du pont USB-UART) contre la pile `prod-proxy` de
+`secure_firmware_delivery`, démarrée selon `validation_v2.md` (phase 1,
+point 1). Section `bootstrap:` de la configuration de poste (voir
+`station.example.yaml`) ; le mot de passe du Wi-Fi atelier reste local
+(`station.yaml` non versionné ou `ZCE_ATB_FLOOR_PSK`).
+
+Chaque test prépare l'état serveur **avant** de remettre la carte à zéro
+(effacements et image dorée écrits sans reset, puis reset par RTS), lit la
+console jusqu'aux marqueurs `ZCE_PROV` attendus, puis joue la reprise.
+Deux manipulations passent par la base SQLite de la factory-app, sur un
+banc de test seulement : oublier l'affectation de la MAC de la carte (une
+MAC connue est servie en rejeu idempotent, même fenêtre fermée) et retirer
+les uuid du pool (ligne 4, avec le mock arrêté). Après chaque test, les
+conteneurs arrêtés sont relancés et le Wi-Fi atelier rétabli.
+
+Contre le mock, le déroulé nominal s'arrête en `P4|FAIL|cause=RELAY_CONNECT`
+(certificat client fixe) : c'est l'arrêt attendu. Les lignes 6, 6b, 8 et la
+suite de la ligne 1 demandent la phase 2. Sorties : console archivée dans
+`log/<stamp>-bootstrap-<MAC>.log`, rapport JSON et HTML de la passe.
+
+`test_replay.py` rejoue hors carte les consoles relevées à la main : il
+vérifie les attentes du harnais sans banc.
 
 ## État (phase 1) et suite
 

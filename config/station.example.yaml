@@ -75,3 +75,39 @@ report:
   tester: null                # null = utilisateur du poste
   bench_name: Banc de test ZCE
   copy_to_docs: false         # true = copie aussi docs/functional_smoke_test_plan_<EM|GE|GO>_<AAAAMMJJ>.xlsx
+
+# Matrice du firmware bootstrap (firmware_bootstrap/docs/test_matrix_v2.md), marqueur
+# `bootstrap` : carte de développement sur son port série + pile prod-proxy de
+# secure_firmware_delivery. Section indépendante de `dut:` ; absente = tests sautés.
+# Lancement : poetry run pytest -m bootstrap
+bootstrap:
+  port: COM7                          # port série de la carte (pont USB-UART, reset par RTS)
+  prod_url: http://192.168.1.39:8000  # proxy, zone appareils : adresse LAN Windows du poste
+  gateway_url: null                   # null = https://<hôte de prod_url>:9443
+  root_ca: C:/workspace/secure_firmware_delivery/prod-proxy/test-pki/root_ca.crt
+  mgmt_url: http://127.0.0.1:8080     # API de gestion (lié en local)
+  stack: mock                         # mock | authority : arrêt attendu en P4 contre le mock
+  model: WE                           # modèle armé ; la release servie en dépend (phase 2)
+  arm_count: 5
+  floor_ssid: Alacrite                # Wi-Fi atelier rétabli après chaque test
+  floor_password: null                # JAMAIS dans un fichier versionné : station.yaml local,
+                                      # ou variable d'environnement ZCE_ATB_FLOOR_PSK
+  bad_floor_ssid: ZCE-ATB-NO-SUCH-AP  # ligne 4b : SSID inexistant, ou un second AP réel
+  bad_floor_password: wrong-password-0
+  mac: null                           # null = lue par esptool en début de session
+  expected_fw: "2.1.0"                # vérifié sur BOOT|OK ; null = non vérifié
+  chip: esp32s3
+  partitions:                         # table 16 Mo (N16R8) ; N8R2 : nvs_key [0x7E0000, 0x1000]
+    nvs_creds: [0x814000, 0x6000]
+    nvs_key: [0x800000, 0x1000]
+    nvs: [0x11000, 0x6000]
+  containers:
+    factory_app: zce-factory-app
+    proxy: zce-proxy
+    mock: zce-mock-upstream
+  timeouts:
+    boot_s: 20
+    claim_s: 30
+    stage_s: 60                       # SNTP compris (jusqu'à 15 s quand pool.ntp.org ne répond pas)
+    unreachable_s: 150                # ligne 4c : 5 x (15 s + 5 s)
+    floor_wifi_s: 60

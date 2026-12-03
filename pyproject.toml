@@ -38,6 +38,8 @@ markers = [
     "instruments: nécessite ASR-2100 / NPA701 raccordés (phase 2)",
     "wifi: nécessite l'AP pilotable (hostapd sur le SBC, §5.4)",
     "plan(*cases): cas du plan de smoke test couverts (ex. CNX-10), pour la fiche d'exécution",
+    "bootstrap: matrice du firmware bootstrap (test_matrix_v2.md) sur carte de dev + prod-proxy",
+    "matrix(*rows): lignes de test_matrix_v2.md couvertes (ex. 4c)",
 ]
 
 [tool.ruff]

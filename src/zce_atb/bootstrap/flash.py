@@ -1,0 +1,84 @@
+"""Effacements et image NVS dorée, par esptool, sans reset de la carte.
+
+Toutes les opérations passent ``--after no_reset`` : la carte reste en
+mode téléchargement jusqu'au reset commandé par la console, ce qui donne
+au banc le premier boot complet (la leçon de la phase 1 manuelle :
+``provision_nvs.py --port`` redémarrait la carte, qui réclamait avant que
+l'état serveur soit prêt).
+
+L'image dorée est produite ici, avec le générateur NVS installé dans
+l'environnement (paquet ``esp-idf-nvs-partition-gen``), sans environnement
+ESP-IDF : mêmes clés que ``firmware_bootstrap/scripts/provision_nvs.py``.
+"""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .config import BootstrapConfig
+
+
+class FlashError(RuntimeError):
+    pass
+
+
+def default_gateway(prod_url: str) -> str:
+    return f"https://{urlparse(prod_url).hostname}:9443"
+
+
+def build_golden(cfg: BootstrapConfig, workdir: Path) -> Path:
+    """Image NVS « provision » non réclamée : prod_url, gateway_url, root_ca."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    csv_path, out = workdir / "golden.csv", workdir / "golden.bin"
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["key", "type", "encoding", "value"])
+        w.writerow(["provision", "namespace", "", ""])
+        w.writerow(["prod_url", "data", "string", cfg.prod_url])
+        w.writerow(["gateway_url", "data", "string", cfg.gateway_url or default_gateway(cfg.prod_url)])
+        w.writerow(["root_ca", "file", "string", str(cfg.root_ca.resolve())])
+    _run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate", str(csv_path), str(out),
+          hex(cfg.partitions.nvs_creds[1])], "génération de l'image dorée")
+    return out
+
+
+class Flasher:
+    def __init__(self, cfg: BootstrapConfig) -> None:
+        self.cfg = cfg
+
+    def _esptool(self, *args: str, what: str) -> str:
+        return _run([sys.executable, "-m", "esptool", "--chip", self.cfg.chip, "-p", self.cfg.port,
+                     "--after", "no_reset", *args], what)
+
+    def read_mac(self) -> str:
+        out = self._esptool("read_mac", what="lecture de la MAC")
+        for line in out.splitlines():
+            if line.strip().upper().startswith("MAC:"):
+                return line.split(":", 1)[1].strip().upper()
+        raise FlashError(f"MAC introuvable dans la sortie d'esptool :\n{out}")
+
+    def erase(self, *names: str) -> None:
+        for name in names:
+            offset, size = getattr(self.cfg.partitions, name)
+            self._esptool("erase_region", hex(offset), hex(size), what=f"effacement de {name}")
+
+    def write_golden(self, image: Path) -> None:
+        offset = self.cfg.partitions.nvs_creds[0]
+        self._esptool("write_flash", hex(offset), str(image), what="écriture de l'image dorée")
+
+    def read(self, name: str, dest: Path) -> bytes:
+        offset, size = getattr(self.cfg.partitions, name)
+        self._esptool("read_flash", hex(offset), hex(size), str(dest), what=f"lecture de {name}")
+        return dest.read_bytes()
+
+
+def _run(cmd: list[str], what: str) -> str:
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0:
+        raise FlashError(f"{what} en échec (code {proc.returncode}) :\n"
+                         f"{(proc.stdout + proc.stderr)[-1500:]}")
+    return proc.stdout

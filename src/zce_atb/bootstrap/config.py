@@ -45,6 +45,7 @@ class BootstrapTimeouts:
     payload_s: float = 180.0        # téléchargement et installation de l'image produit (P6)
     identity_s: float = 120.0       # 5 tentatives /identity/issue : ligne 7
     product_boot_s: float = 30.0    # DONE -> boot du firmware produit
+    product_check_s: float = 120.0  # firmware produit : Wi-Fi + SNTP -> contrôle de l'identité
     ott_ttl_s: int = 20             # TTL imposé au mock pour la ligne 6 (au lieu de 5 min)
 
 

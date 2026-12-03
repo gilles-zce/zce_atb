@@ -147,15 +147,17 @@ class Board:
         assert m.detail.get("prodid") == "ok", f"{m.step}|{m.event}|{m.detail_raw}"
         return m.detail.get("until", "")
 
-    def expect_stage_c(self, since: int, product: str) -> None:
-        """Payload en clair, garde produit, DONE, puis boot du firmware produit."""
+    def expect_stage_c(self, since: int, product: str) -> int:
+        """Payload en clair, garde produit, DONE, puis boot du firmware produit.
+        Renvoie le repère du boot du produit (contrôles côté produit)."""
         self.console.wait_marker("P6", "START", self.t.stage_s, since)
         self.console.wait_text(rf"product verified: {re.escape(product)}\b", self.t.payload_s, since)
         m = self.console.wait_outcome("P6", self.t.payload_s, since)
         assert (m.step, m.event, m.detail.get("sha256")) == ("P6", "OK", "match"), \
             f"{m.step}|{m.event}|{m.detail_raw}"
         self.console.wait_marker("DONE", "OK", self.t.stage_s, since)
-        self.console.wait_text(rf"Project name:\s+{re.escape(product)}\b", self.t.product_boot_s, since)
+        return self.console.wait_text(rf"Project name:\s+{re.escape(product)}\b", self.t.product_boot_s,
+                                      since).index
 
     def expect_payload_refused(self, since: int, why: str) -> None:
         """P6 refusé (mauvais produit, payload pré-chiffré) : DIGEST_MISMATCH et arrêt."""
@@ -165,3 +167,32 @@ class Board:
         assert (m.step, m.event, m.detail.get("cause")) == ("P6", "FAIL", "DIGEST_MISMATCH"), \
             f"{m.step}|{m.event}|{m.detail_raw}"
         self.expect_halt(since, "payload installation failed")
+
+    # -- firmware produit ------------------------------------------------------------
+
+    #: Ce que le firmware produit écrit quand il ne peut pas exploiter ce que le
+    #: bootstrap a laissé (storage.c, plug_manager.c, cert_renewal.c, ota_tls.c).
+    PRODUCT_FAILURES = (
+        "NVS keys unavailable",
+        "Critical NVS partition",
+        "refusing to open",
+        "Device not provisioned",
+        "Identity expiry unreadable",
+        "No device identity",
+    )
+
+    def expect_product_identity(self, since: int) -> int:
+        """Le firmware produit ouvre nvs_creds scellée avec la clé de nvs_key, lit
+        provision et prodid, et juge son identité valide ~1 an (§4.3 point 3).
+        ``since`` = repère pris au boot du produit. Renvoie le nombre de jours."""
+        failures = "|".join(re.escape(f) for f in self.PRODUCT_FAILURES)
+        line = self.console.wait_text(rf"Identity valid for (\d+) more days|{failures}",
+                                      self.t.product_check_s, since)
+        found = re.search(r"Identity valid for (\d+) more days", line.text)
+        assert found, f"firmware produit en échec sur ce que le bootstrap a laissé : {line.text}"
+        bad = [ln.text for ln in self.console.lines(since)
+               if any(f in ln.text for f in self.PRODUCT_FAILURES)]
+        assert not bad, f"erreurs du firmware produit : {bad}"
+        days = int(found.group(1))
+        assert 360 <= days <= 366, f"identité valable {days} jours, ~365 attendus"
+        return days

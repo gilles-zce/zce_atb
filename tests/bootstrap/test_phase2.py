@@ -17,6 +17,8 @@ import re
 
 import pytest
 
+from zce_atb.bootstrap.flash import efuse_changes
+
 pytestmark = pytest.mark.bootstrap
 
 UNTIL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
@@ -52,24 +54,33 @@ def _assert_unsealed(bench) -> None:
 
 @pytest.mark.matrix("1")
 def test_row1_full_to_product(bench):
-    """Une carte neuve va jusqu'au firmware produit ; la clé posée est celle
-    du séquestre, nvs_creds est illisible, ota_0 (bootstrap) n'est pas touché."""
+    """Une carte neuve va jusqu'au firmware produit. Contrôles : la clé posée
+    est celle du séquestre, nvs_creds est illisible en brut, le firmware
+    produit l'ouvre et juge son identité valide ~1 an (§4.3 point 3), et
+    aucun eFuse n'a changé (Change 10 : le bootstrap n'en écrit aucun, §2.4)."""
     product = bench.require_product()
+    flasher, work = bench.board.flasher, bench.workdir
+    with bench.console.released():
+        efuses_before = flasher.efuses()
     mark, since = _armed_fresh(bench)
     claim = _until_p3(bench, mark)
     bench.board.expect_stage_b(mark)
     until = bench.board.expect_identity(mark)
     assert UNTIL.match(until), f"until={until} : format prodid normalisé attendu (…Z)"
-    bench.board.expect_stage_c(mark, product)
+    product_boot = bench.board.expect_stage_c(mark, product)
+    days = bench.board.expect_product_identity(product_boot)
     assert len(bench.station.claim_requests(since)) == 1
 
-    flasher, work = bench.board.flasher, bench.workdir
     with bench.console.released():
         key_page = flasher.read("nvs_key", work / "nvs_key.bin")
         creds = flasher.read("nvs_creds", work / "nvs_creds.bin")
+        efuses_after = flasher.efuses()
     assert key_page[:64] == _mock_key(claim.uuid), "nvs_key ne porte pas la clé séquestrée de l'uuid"
     assert b"provision" not in creds and b"BEGIN CERTIFICATE" not in creds, "nvs_creds lisible en clair"
-    print(f"{claim.serial} -> {product}, identité jusqu'au {until}")
+    changed = efuse_changes(efuses_before, efuses_after)
+    assert not changed, "eFuses modifiés pendant le provisioning :\n" + "\n".join(changed)
+    print(f"{claim.serial} -> {product}, identité jusqu'au {until} ({days} jours selon le produit), "
+          f"{len(efuses_after)} eFuses inchangés")
 
 
 @pytest.mark.matrix("2")

@@ -122,4 +122,7 @@ bootstrap:
     payload_s: 180                    # téléchargement et installation de l'image produit
     identity_s: 120                   # ligne 7 : 5 tentatives /identity/issue
     product_boot_s: 30
+    product_check_s: 120              # produit : Wi-Fi + SNTP -> « Identity valid for N more days »
     ott_ttl_s: 20                     # ligne 6 : TTL imposé au mock (carte tenue en reset 25 s)
+  payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
+  wrong_image: C:/workspace/firmware_bootstrap/build/firmware_bootstrap.bin

@@ -197,3 +197,36 @@ def test_replay_matrix_mock_does_not_expect_p4_failure(tmp_path):
     board = _board(tmp_path, STAGES_BC)
     board.matrix_mock = True
     board.expect_p4_stop(0)          # P4|OK : aucune attente d'échec avec le mock enrichi
+
+
+PRODUCT_OK = """I (951) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+I (1200) storage: NVS initialized successfully.
+I (25000) cert_renewal: Identity valid for 364 more days, renewal not due
+"""
+
+PRODUCT_LOCKED_OUT = """I (951) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+E (1200) storage: Critical NVS partition nvs_creds unavailable: ESP_ERR_NVS_CORRUPT_KEY_PART
+E (9000) plug_manager: Device not provisioned (prodid identity or provision/root_ca missing): backend connection refused
+"""
+
+
+def test_replay_product_identity(tmp_path):
+    board = _board(tmp_path, PRODUCT_OK)
+    assert board.expect_product_identity(0) == 364
+
+
+def test_replay_product_failure_is_reported(tmp_path):
+    board = _board(tmp_path, PRODUCT_LOCKED_OUT)
+    with pytest.raises(AssertionError, match="Critical NVS partition"):
+        board.expect_product_identity(0)
+
+
+def test_efuse_changes():
+    from zce_atb.bootstrap.flash import efuse_changes
+    before = {"SPI_BOOT_CRYPT_CNT": {"raw": "0x0", "readable": True, "writeable": True},
+              "BLOCK_KEY0": {"raw": "00", "readable": True, "writeable": True}}
+    assert efuse_changes(before, dict(before)) == []
+    after = dict(before, SPI_BOOT_CRYPT_CNT={"raw": "0x1", "readable": True, "writeable": True})
+    assert efuse_changes(before, after) == [
+        "SPI_BOOT_CRYPT_CNT: {'raw': '0x0', 'readable': True, 'writeable': True} -> "
+        "{'raw': '0x1', 'readable': True, 'writeable': True}"]

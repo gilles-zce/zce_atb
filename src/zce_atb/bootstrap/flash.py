@@ -14,6 +14,7 @@ ESP-IDF : mêmes clés que ``firmware_bootstrap/scripts/provision_nvs.py``.
 from __future__ import annotations
 
 import csv
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -70,6 +71,18 @@ class Flasher:
         offset = self.cfg.partitions.nvs_creds[0]
         self._esptool("write_flash", hex(offset), str(image), what="écriture de l'image dorée")
 
+    def efuses(self) -> dict[str, dict]:
+        """Relevé ``espefuse summary`` (JSON) : nom -> valeur brute et protections.
+        Sert à prouver que le bootstrap n'écrit aucun eFuse (Change 10, §2.4)."""
+        out = _run([sys.executable, "-m", "espefuse", "--chip", self.cfg.chip, "-p", self.cfg.port,
+                    "--after", "no_reset", "summary", "--format", "json"], "relevé des eFuses")
+        start = out.find("{")
+        if start < 0:
+            raise FlashError(f"relevé des eFuses illisible :\n{out[-800:]}")
+        raw, _ = json.JSONDecoder().raw_decode(out[start:])
+        return {name: {"raw": f.get("raw_value"), "readable": f.get("readable"),
+                       "writeable": f.get("writeable")} for name, f in raw.items()}
+
     def is_blank(self, name: str, workdir: Path) -> bool:
         """Partition entièrement à 0xFF (jamais écrite ou effacée)."""
         data = self.read(name, workdir / f"{name}.bin")
@@ -98,3 +111,12 @@ def _run(cmd: list[str], what: str) -> str:
         raise FlashError(f"{what} en échec (code {proc.returncode}) :\n"
                          f"{(proc.stdout + proc.stderr)[-1500:]}")
     return proc.stdout
+
+
+def efuse_changes(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Différences entre deux relevés d'eFuses, une ligne par champ changé."""
+    out = []
+    for name in sorted(set(before) | set(after)):
+        if before.get(name) != after.get(name):
+            out.append(f"{name}: {before.get(name)} -> {after.get(name)}")
+    return out

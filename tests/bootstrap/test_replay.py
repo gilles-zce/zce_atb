@@ -230,3 +230,13 @@ def test_efuse_changes():
     assert efuse_changes(before, after) == [
         "SPI_BOOT_CRYPT_CNT: {'raw': '0x0', 'readable': True, 'writeable': True} -> "
         "{'raw': '0x1', 'readable': True, 'writeable': True}"]
+
+
+PRODUCT_CLEAR_REFUSED = """I (951) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+E (17:55:20.489) Storage: NVS key present but firmware built without NVS encryption: refusing to open nvs_factory in clear - flash a secure build
+"""
+
+
+def test_replay_product_guard(tmp_path):
+    board = _board(tmp_path, PRODUCT_CLEAR_REFUSED)
+    assert "refusing to open nvs_factory" in board.expect_product_refuses_clear(0)

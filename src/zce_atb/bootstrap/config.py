@@ -68,6 +68,9 @@ class BootstrapConfig:
     bad_floor_password: str = "wrong-password-0"  # ou un second AP réel avec un mauvais mot de passe
     stack: str = "mock"                     # mock | authority : ce que l'on attend en P4
     payload_image: Path | None = None       # image produit du modèle armé (lignes 1, 2, reprises de 7, 9, 9d)
+    payload_secure: bool = False            # image compilée avec CONFIG_NVS_ENCRYPTION (donc chiffrement de
+                                            # flash) : le produit ouvre nvs_creds scellée. False : il doit la
+                                            # REFUSER (garde-fou storage.c), seul cas possible sans phase 3
     wrong_image: Path | None = None         # image valide d'un AUTRE produit (ligne 9), ex. firmware_bootstrap.bin
     partitions: Partitions = field(default_factory=Partitions)
     containers: Containers = field(default_factory=Containers)

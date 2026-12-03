@@ -91,6 +91,9 @@ bootstrap:
   payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
                                       # image produit du modèle armé (lignes 1, 2, reprises 7/9/9d) ;
                                       # ZCE_PLUG main >= 351e9a6 (ouverture de nvs_creds scellée)
+  payload_secure: false               # true = image avec CONFIG_NVS_ENCRYPTION (exige le chiffrement
+                                      # de flash : phase 3) ; false = le produit doit refuser
+                                      # d'ouvrir nvs_creds en clair (garde-fou storage.c)
   wrong_image: C:/workspace/firmware_bootstrap/build/firmware_bootstrap.bin
                                       # image valide d'un autre produit : ligne 9 (garde produit)
   model: WE                           # modèle armé ; la release servie en dépend (phase 2)

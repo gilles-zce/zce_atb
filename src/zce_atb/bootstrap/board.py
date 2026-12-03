@@ -181,6 +181,16 @@ class Board:
         "No device identity",
     )
 
+    def expect_product_refuses_clear(self, since: int) -> str:
+        """Image produit sans chiffrement NVS sur une carte dont nvs_key porte
+        une clé : le garde-fou de storage.c refuse d'ouvrir les partitions en
+        clair plutôt que de les écraser. Renvoie la ligne de refus."""
+        line = self.console.wait_text(
+            r"NVS key present but firmware built without NVS encryption: refusing to open",
+            self.t.product_boot_s, since)
+        assert not any("Identity valid for" in ln.text for ln in self.console.lines(since)),             "le produit non chiffré a lu son identité : le garde-fou n'a pas joué"
+        return line.text
+
     def expect_product_identity(self, since: int) -> int:
         """Le firmware produit ouvre nvs_creds scellée avec la clé de nvs_key, lit
         provision et prodid, et juge son identité valide ~1 an (§4.3 point 3).

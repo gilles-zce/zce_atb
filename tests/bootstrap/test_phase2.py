@@ -55,9 +55,12 @@ def _assert_unsealed(bench) -> None:
 @pytest.mark.matrix("1")
 def test_row1_full_to_product(bench):
     """Une carte neuve va jusqu'au firmware produit. Contrôles : la clé posée
-    est celle du séquestre, nvs_creds est illisible en brut, le firmware
-    produit l'ouvre et juge son identité valide ~1 an (§4.3 point 3), et
-    aucun eFuse n'a changé (Change 10 : le bootstrap n'en écrit aucun, §2.4)."""
+    est celle du séquestre, nvs_creds est illisible en brut, aucun eFuse n'a
+    changé (Change 10 : le bootstrap n'en écrit aucun, §2.4), et côté produit :
+    image sécurisée (payload_secure) -> il ouvre nvs_creds et juge son identité
+    valide ~1 an (§4.3 point 3, phase 3 : le chiffrement NVS du produit exige le
+    chiffrement de flash) ; image non sécurisée -> son garde-fou refuse
+    d'ouvrir les partitions en clair."""
     product = bench.require_product()
     flasher, work = bench.board.flasher, bench.workdir
     with bench.console.released():
@@ -68,7 +71,12 @@ def test_row1_full_to_product(bench):
     until = bench.board.expect_identity(mark)
     assert UNTIL.match(until), f"until={until} : format prodid normalisé attendu (…Z)"
     product_boot = bench.board.expect_stage_c(mark, product)
-    days = bench.board.expect_product_identity(product_boot)
+    if bench.cfg.payload_secure:
+        days = bench.board.expect_product_identity(product_boot)
+        product_check = f"identité valable {days} jours selon le produit"
+    else:
+        bench.board.expect_product_refuses_clear(product_boot)
+        product_check = "image produit non chiffrée : garde-fou du produit vérifié (refus en clair)"
     assert len(bench.station.claim_requests(since)) == 1
 
     with bench.console.released():
@@ -79,7 +87,7 @@ def test_row1_full_to_product(bench):
     assert b"provision" not in creds and b"BEGIN CERTIFICATE" not in creds, "nvs_creds lisible en clair"
     changed = efuse_changes(efuses_before, efuses_after)
     assert not changed, "eFuses modifiés pendant le provisioning :\n" + "\n".join(changed)
-    print(f"{claim.serial} -> {product}, identité jusqu'au {until} ({days} jours selon le produit), "
+    print(f"{claim.serial} -> {product}, identité jusqu'au {until} ; {product_check} ; "
           f"{len(efuses_after)} eFuses inchangés")
 
 

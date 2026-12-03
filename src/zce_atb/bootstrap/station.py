@@ -15,6 +15,7 @@ seulement** :
 from __future__ import annotations
 
 import datetime as _dt
+import http.client
 import json
 import subprocess
 import urllib.error
@@ -46,6 +47,11 @@ class FactoryStation:
             raise StationError(f"{method} {path} -> {exc.code} {exc.read().decode()[:200]}") from exc
         except urllib.error.URLError as exc:
             raise StationError(f"{method} {path} : station injoignable ({exc.reason})") from exc
+        except (http.client.HTTPException, OSError) as exc:
+            # Juste après `docker start` du proxy, le port publié accepte la
+            # connexion avant que nginx réponde : coupure sans réponse
+            # (RemoteDisconnected, vu le 2026-12-03 sur la ligne 4c).
+            raise StationError(f"{method} {path} : station pas prête ({type(exc).__name__})") from exc
         return json.loads(text) if text else {}
 
     def pool_status(self) -> dict:

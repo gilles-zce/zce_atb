@@ -291,3 +291,8 @@ def test_replay_renewal_failure_is_reported(tmp_path):
     board = _board(tmp_path, RENEWAL_BROKEN)
     with pytest.raises(AssertionError, match="Renewal response unusable"):
         board.expect_product_renewal(0)
+
+
+def test_ble_address_is_wifi_mac_plus_two(tmp_path):
+    board = _board(tmp_path, "")
+    assert board.ble_address() == "94:A9:90:27:58:02"

@@ -12,6 +12,7 @@ sans ``payload_image``.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import re
 
@@ -343,6 +344,9 @@ def test_product_renewal_with_server_not_after_format(bench):
         bench.board.expect_stage_b(mark)
         until = bench.board.expect_identity(mark)
         product_boot = bench.board.expect_stage_c(mark, product)
+        bench.console.wait_text(r"Production mode: factory console", bench.board.t.product_boot_s,
+                                product_boot)
+        sealed = bench.board.seal_product(f"{datetime.date.today():%Y%m%d}", stpm32="tuya" not in product)
         before, stored, after = bench.board.expect_product_renewal(product_boot)
     finally:
         if bench.cfg.payload_image is not None and bench.product is not None:
@@ -352,5 +356,5 @@ def test_product_renewal_with_server_not_after_format(bench):
     assert 360 <= after <= 366, f"identité renouvelée valable {after} jours"
     renewals = bench.mock.log_lines(since, "identity/renew CN=")
     assert len(renewals) == 1, renewals
-    print(f"{claim.serial} : identité émise jusqu'au {until} ({before} j), renouvelée jusqu'au "
-          f"{stored}, {after} j selon le produit")
+    print(f"{claim.serial} : scellé ({sealed[-1]}) ; identité émise jusqu'au {until} ({before} j), "
+          f"renouvelée jusqu'au {stored}, {after} j selon le produit")

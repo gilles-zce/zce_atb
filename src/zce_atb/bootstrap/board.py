@@ -235,3 +235,32 @@ class Board:
         after = re.search(r"Identity valid for (\d+) more days", line.text)
         assert after, f"après redémarrage : {line.text}"
         return int(before.group(1)), renewed.group(1), int(after.group(1))
+
+    # -- scellement du produit (dernière étape de production_bench) --------------------
+
+    def ble_address(self) -> str:
+        """Adresse BLE de la carte : MAC Wi-Fi + 2 (adresses dérivées de l'ESP32-S3)."""
+        value = int(self.mac.replace(":", ""), 16) + 2
+        raw = f"{value:012X}"
+        return ":".join(raw[i:i + 2] for i in range(0, 12, 2))
+
+    def seal_product(self, stamp: str, stpm32: bool = True) -> list[str]:
+        """Scelle le produit en mode production comme le fait production_bench :
+        calibration enregistrée (produits STPM32), puis ``calib_done``, qui lit
+        l'uuid et le modèle dans nvs_creds scellée et redémarre en mode
+        application. Sans ce scellement, le produit n'ouvre pas le réseau."""
+        from ..config import DutConfig
+        from ..dut import Dut
+        dut = Dut(DutConfig(serial="bootstrap-board", ble_address=self.ble_address()),
+                  log_dir=self.console.log_path.parent)
+        dut.open()
+        out = []
+        try:
+            steps = ([("nvs_write_calib",)] if stpm32 else []) + [("calib_done", stamp, "ATB", "1")]
+            for cmd in steps:
+                resp = dut.cli(*cmd)
+                out.append(f"{' '.join(cmd)} -> {' | '.join(resp.data)}")
+                assert resp.ok, f"{cmd[0]} refusé (CR 0x{resp.status:X}) : {resp.data}"
+        finally:
+            dut.close()
+        return out

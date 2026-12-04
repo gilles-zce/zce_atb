@@ -1,0 +1,7 @@
+# Image produit de TEST (jamais livrée) : ouvre nvs_creds scellée derrière le
+# bootloader non sécurisé du bootstrap (méthode NVS_ENCRYPTION_VIRTUAL_TEST.md).
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y
+CONFIG_SECURE_FLASH_CHECK_ENC_EN_IN_APP=n
+CONFIG_NVS_ENCRYPTION=y
+CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC=y

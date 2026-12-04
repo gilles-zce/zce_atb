@@ -74,6 +74,8 @@ class BootstrapConfig:
                                             # flash) : le produit ouvre nvs_creds scellée. False : il doit la
                                             # REFUSER (garde-fou storage.c), seul cas possible sans phase 3
     wrong_image: Path | None = None         # image valide d'un AUTRE produit (ligne 9), ex. firmware_bootstrap.bin
+    renewal_image: Path | None = None       # image produit de TEST : NVS chiffrée, chiffrement de flash
+                                            # configuré, contrôle au démarrage coupé ; renouvellement réel
     partitions: Partitions = field(default_factory=Partitions)
     containers: Containers = field(default_factory=Containers)
     timeouts: BootstrapTimeouts = field(default_factory=BootstrapTimeouts)
@@ -108,7 +110,7 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
             otadata=_pair(parts.get("otadata"), Partitions.otadata),
             ota_1=_pair(parts.get("ota_1"), Partitions.ota_1),
         )
-        for key in ("payload_image", "wrong_image"):
+        for key in ("payload_image", "wrong_image", "renewal_image"):
             if raw.get(key):
                 raw[key] = Path(raw[key])
         cfg = BootstrapConfig(
@@ -128,7 +130,7 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
         raise StationConfigError(f"bootstrap.stack={cfg.stack!r} (attendu : mock | authority)")
     if not cfg.root_ca.is_file():
         raise StationConfigError(f"bootstrap.root_ca introuvable : {cfg.root_ca}")
-    for key in ("payload_image", "wrong_image"):
+    for key in ("payload_image", "wrong_image", "renewal_image"):
         path = getattr(cfg, key)
         if path is not None and not path.is_file():
             raise StationConfigError(f"bootstrap.{key} introuvable : {path}")

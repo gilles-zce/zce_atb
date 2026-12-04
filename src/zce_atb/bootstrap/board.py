@@ -207,3 +207,31 @@ class Board:
         days = int(found.group(1))
         assert 360 <= days <= 366, f"identité valable {days} jours, ~365 attendus"
         return days
+
+    #: Échecs du renouvellement côté produit (cert_renewal.c).
+    RENEWAL_FAILURES = (
+        "Renewal response unusable",
+        "Renewal rejected",
+        "Renewal aborted",
+        "Identity expiry unreadable",
+    )
+
+    def expect_product_renewal(self, since: int) -> tuple[int, str, int]:
+        """Identité dans la fenêtre de renouvellement : le produit renouvelle
+        auprès de <gateway_url>/identity/renew, stocke la nouvelle identité,
+        redémarre et la juge valide ~1 an. Renvoie (jours avant, until stocké,
+        jours après)."""
+        failures = "|".join(re.escape(f) for f in self.PRODUCT_FAILURES + self.RENEWAL_FAILURES)
+        line = self.console.wait_text(rf"Identity expires in (-?\d+) days|{failures}",
+                                      self.t.product_check_s, since)
+        before = re.search(r"Identity expires in (-?\d+) days", line.text)
+        assert before, f"renouvellement non déclenché : {line.text}"
+        line = self.console.wait_text(rf"Identity renewed \(valid until (\S+)\)|{failures}",
+                                      self.t.product_check_s, line.index)
+        renewed = re.search(r"Identity renewed \(valid until (\S+)\)", line.text)
+        assert renewed, f"renouvellement en échec : {line.text}"
+        line = self.console.wait_text(rf"Identity valid for (\d+) more days|{failures}",
+                                      self.t.product_check_s, line.index)
+        after = re.search(r"Identity valid for (\d+) more days", line.text)
+        assert after, f"après redémarrage : {line.text}"
+        return int(before.group(1)), renewed.group(1), int(after.group(1))

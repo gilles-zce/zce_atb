@@ -265,3 +265,29 @@ def test_reset_otadata_by_encryption_mode(tmp_path, mode, expected):
     if mode == "development":
         image = tmp_path / "work" / "otadata_initial.bin"
         assert image.read_bytes() == b"\xff" * 0x2000 and calls[0][-1] == str(image)
+
+
+RENEWAL = """\
+I (951) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+W (25000) CERT_RENEWAL: Identity expires in 9 days (not_after 2026-12-14T09:00:00Z): renewing
+I (25100) CERT_RENEWAL: Renewing the device identity at https://192.168.1.39:9443/identity/renew
+W (27000) CERT_RENEWAL: Identity renewed (valid until 2027-12-04T09:00:00Z): rebooting
+I (951) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+I (24000) CERT_RENEWAL: Identity valid for 364 more days, renewal not due
+"""
+
+RENEWAL_BROKEN = """\
+W (25000) CERT_RENEWAL: Identity expires in 9 days (not_after 2026-12-14T09:00:00Z): renewing
+E (27000) CERT_RENEWAL: Renewal response unusable (cert/not_after)
+"""
+
+
+def test_replay_renewal(tmp_path):
+    board = _board(tmp_path, RENEWAL)
+    assert board.expect_product_renewal(0) == (9, "2027-12-04T09:00:00Z", 364)
+
+
+def test_replay_renewal_failure_is_reported(tmp_path):
+    board = _board(tmp_path, RENEWAL_BROKEN)
+    with pytest.raises(AssertionError, match="Renewal response unusable"):
+        board.expect_product_renewal(0)

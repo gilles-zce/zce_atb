@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from zce_atb.bootstrap.flash import efuse_changes
+from zce_atb.bootstrap.flash import efuse_changes, image_product
 
 pytestmark = pytest.mark.bootstrap
 
@@ -320,3 +320,37 @@ def test_row11_gateway_certificate_without_the_name(bench):
     cut = bench.board.reboot()
     bench.board.expect_boot(cut, serial=claim.serial)
     bench.board.expect_stage_b(cut)
+
+
+@pytest.mark.matrix("renouvellement")
+def test_product_renewal_with_server_not_after_format(bench):
+    """Bout en bout du renouvellement (correctif not_after du produit) : le
+    mock émet une identité de 10 jours ; le produit, image de test qui ouvre
+    nvs_creds scellée, entre dans sa fenêtre (30 jours), renouvelle auprès de
+    <gateway_url>/identity/renew, reçoit not_after au format du serveur réel
+    (+00:00), le stocke normalisé (Z), redémarre et juge l'identité valide
+    ~1 an. Avant le correctif : « Renewal response unusable »."""
+    bench.require_matrix_mock()
+    image = bench.cfg.renewal_image
+    if image is None:
+        pytest.skip("bootstrap.renewal_image non renseigné (image produit de test, NVS chiffrée)")
+    product = image_product(image)
+    bench.mock.upload(image, f"{product}.bin")
+    try:
+        bench.mock.set(identity_days=10)
+        mark, since = _armed_fresh(bench)
+        claim = _until_p3(bench, mark)
+        bench.board.expect_stage_b(mark)
+        until = bench.board.expect_identity(mark)
+        product_boot = bench.board.expect_stage_c(mark, product)
+        before, stored, after = bench.board.expect_product_renewal(product_boot)
+    finally:
+        if bench.cfg.payload_image is not None and bench.product is not None:
+            bench.mock.upload(bench.cfg.payload_image, f"{bench.product}.bin")
+    assert before <= 10, f"identité initiale à {before} jours, 10 attendus"
+    assert UNTIL.match(stored), f"not_after stocké « {stored} » : forme normalisée …Z attendue"
+    assert 360 <= after <= 366, f"identité renouvelée valable {after} jours"
+    renewals = bench.mock.log_lines(since, "identity/renew CN=")
+    assert len(renewals) == 1, renewals
+    print(f"{claim.serial} : identité émise jusqu'au {until} ({before} j), renouvelée jusqu'au "
+          f"{stored}, {after} j selon le produit")

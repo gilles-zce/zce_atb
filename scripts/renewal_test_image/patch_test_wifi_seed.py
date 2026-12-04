@@ -8,7 +8,7 @@ Usage: python patch_test_wifi_seed.py apply|revert <checkout ZCE_PLUG>
 import pathlib
 import sys
 
-p = pathlib.Path(r"C:\workspace\zce_plug_workspace\wt_not_after\main\main.c")
+p = pathlib.Path(sys.argv[2]) / "main" / "main.c"
 MARK = "/* ZCE_TEST_ONLY_WIFI_SEED */"
 OLD = '''        wifi_network_t w_net[MAX_NETWORKS];
         ret = wifi_init_networks(w_net);

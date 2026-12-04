@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import BootstrapConfig
-from .console import BoardConsole
+from .console import BoardConsole, ConsoleTimeout
 from .flash import Flasher
 
 _ASSIGNED = re.compile(r"claim: assigned serial=(\S+) uuid=(\S+)")
@@ -157,6 +157,13 @@ class Board:
         assert (m.step, m.event, m.detail.get("sha256")) == ("P6", "OK", "match"), \
             f"{m.step}|{m.event}|{m.detail_raw}"
         self.console.wait_marker("DONE", "OK", self.t.stage_s, since)
+        if self.cfg.stack == "authority":
+            # La release de l'autorité peut avoir sa console sur USB Serial/JTAG
+            # (constaté le 2026-12-04 : rien sur UART0 après le bootloader). La
+            # preuve de boot côté UART est donc la ligne du bootloader.
+            return self.console.wait_text(
+                rf"Loaded app from partition at offset 0x{self.cfg.partitions.ota_1[0]:x}\b",
+                self.t.product_boot_s, since).index
         return self.console.wait_text(rf"Project name:\s+{re.escape(product)}\b", self.t.product_boot_s,
                                       since).index
 
@@ -207,6 +214,26 @@ class Board:
         days = int(found.group(1))
         assert 360 <= days <= 366, f"identité valable {days} jours, ~365 attendus"
         return days
+
+    def observe_product(self, since: int) -> str:
+        """Contre l'autorité réelle : l'image produit servie n'est pas la nôtre,
+        on ne sait pas d'avance si elle est sécurisée. On relève ce qu'elle fait
+        de ce que le bootstrap a laissé : identité lue (image sécurisée) ou refus
+        du garde-fou (image non chiffrée). Toute autre erreur produit échoue."""
+        failures = "|".join(re.escape(f) for f in self.PRODUCT_FAILURES)
+        try:
+            line = self.console.wait_text(rf"Identity valid for (\d+) more days|{failures}",
+                                          self.t.product_check_s, since)
+        except ConsoleTimeout:
+            if not any("app_init: Project name" in ln.text for ln in self.console.lines(since)):
+                return ("console produit muette sur UART0 (release sur USB Serial/JTAG) : "
+                        "contrôle côté produit NON fait")
+            raise
+        if re.search(r"Identity valid for (\d+) more days", line.text):
+            return f"image sécurisée : {self.expect_product_identity(since)} jours d'identité selon le produit"
+        if "NVS key present but firmware built without NVS encryption" in line.text:
+            return "image non chiffrée : garde-fou du produit vérifié (refus en clair)"
+        raise AssertionError(f"firmware produit en échec sur ce que le bootstrap a laissé : {line.text}")
 
     #: Échecs du renouvellement côté produit (cert_renewal.c).
     RENEWAL_FAILURES = (

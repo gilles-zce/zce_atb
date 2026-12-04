@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import re
+import zlib
 
 import pytest
 
@@ -72,7 +73,9 @@ def test_row1_full_to_product(bench):
     until = bench.board.expect_identity(mark)
     assert UNTIL.match(until), f"until={until} : format prodid normalisé attendu (…Z)"
     product_boot = bench.board.expect_stage_c(mark, product)
-    if bench.cfg.payload_secure:
+    if not bench.matrix_mock:
+        product_check = bench.board.observe_product(product_boot)
+    elif bench.cfg.payload_secure:
         days = bench.board.expect_product_identity(product_boot)
         product_check = f"identité valable {days} jours selon le produit"
     else:
@@ -89,6 +92,13 @@ def test_row1_full_to_product(bench):
         # ni une page vierge ni la clé en clair (comparaison impossible).
         assert key_page.count(0xFF) != len(key_page), "nvs_key vierge après P5"
         assert _mock_key(claim.uuid) not in key_page, "clé NVS lisible en clair sur une carte chiffrée"
+    elif not bench.matrix_mock:
+        # Autorité réelle : la clé séquestrée nous est inconnue. On vérifie la
+        # forme de la page (clé de 64 octets non triviale, CRC32 IDF valide).
+        key = key_page[:64]
+        assert key not in (b"\xff" * 64, b"\x00" * 64), "nvs_key vierge après P5"
+        crc = zlib.crc32(key, 0xFFFFFFFF).to_bytes(4, "little")
+        assert key_page[64:68] == crc, "CRC32 de la page nvs_key invalide"
     else:
         assert key_page[:64] == _mock_key(claim.uuid), "nvs_key ne porte pas la clé séquestrée de l'uuid"
     assert b"provision" not in creds and b"BEGIN CERTIFICATE" not in creds, "nvs_creds lisible en clair"
@@ -117,8 +127,9 @@ def test_row2_reboot_during_download(bench):
     bench.console.wait_text(r"production identity already issued", bench.board.t.stage_s, cut)
     bench.board.expect_stage_c(cut, product)
     assert len(bench.station.claim_requests(since)) == 1
-    assert len(bench.mock.log_lines(since, "provision-secrets CN=")) == 1
-    assert len(bench.mock.log_lines(since, "identity/issue CN=")) == 1
+    if bench.matrix_mock:   # contre l'autorité, ces journaux sont chez elle (§8)
+        assert len(bench.mock.log_lines(since, "provision-secrets CN=")) == 1
+        assert len(bench.mock.log_lines(since, "identity/issue CN=")) == 1
 
 
 @pytest.mark.matrix("6")

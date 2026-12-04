@@ -42,7 +42,8 @@ class Bench:
             pytest.skip("mock enrichi requis (secure_firmware_delivery, mock-upstream/mock_matrix.py)")
 
     def require_product(self) -> str:
-        self.require_matrix_mock()
+        if self.cfg.stack == "mock":
+            self.require_matrix_mock()
         if self.product is None:
             pytest.skip("bootstrap.payload_image non renseigné : image produit du modèle armé")
         return self.product
@@ -133,6 +134,10 @@ def bench(request, bootstrap_cfg: BootstrapConfig):
             mock.upload(cfg.payload_image, f"{bench.product}.bin")
         if cfg.wrong_image is not None:
             mock.upload(cfg.wrong_image, "wrong_product.bin")
+    elif cfg.stack == "authority" and cfg.payload_image is not None:
+        # L'autorité sert sa propre release : payload_image ne donne que le nom
+        # du produit attendu (descripteur d'image), rien n'est téléversé.
+        bench.product = image_product(cfg.payload_image)
 
     collector = request.config._zce_report
     collector.meta.product = "bootstrap"

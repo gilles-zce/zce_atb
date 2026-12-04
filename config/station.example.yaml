@@ -86,6 +86,10 @@ bootstrap:
   gateway_url: null                   # null = https://<hôte de prod_url>:9443
   root_ca: C:/workspace/secure_firmware_delivery/prod-proxy/test-pki/root_ca.crt
   mgmt_url: http://127.0.0.1:8080     # API de gestion (lié en local)
+  flash_encryption: none              # none | development : état ATTENDU de la carte, vérifié
+                                      # (SPI_BOOT_CRYPT_CNT) ; development = carte sacrifiable dont le
+                                      # bootloader sécurisé a activé le chiffrement (ordre A), bootstrap
+                                      # flashé chiffré (esptool --encrypt) avant la session
   stack: mock                         # mock | authority. Mock simple : arrêt attendu en P4 ;
                                       # mock enrichi (mock_matrix.py, détecté) : phase 2 jouable
   payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin

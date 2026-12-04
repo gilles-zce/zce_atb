@@ -67,6 +67,23 @@ class Flasher:
             offset, size = getattr(self.cfg.partitions, name)
             self._esptool("erase_region", hex(offset), hex(size), what=f"effacement de {name}")
 
+    def reset_otadata(self, workdir: Path) -> None:
+        """La carte repart sur ota_0 (bootstrap). Sans chiffrement de flash, un
+        effacement suffit. Avec (mode Development), otadata est une partition
+        chiffrée : effacée, le bootloader la lirait déchiffrée, donc illisible,
+        et non vierge ; on y écrit l'équivalent d'ota_data_initial.bin (tout à
+        0xFF) chiffré par le mode téléchargement (``--encrypt``)."""
+        offset, size = self.cfg.partitions.otadata
+        if self.cfg.flash_encryption != "development":
+            self.erase("otadata")
+            return
+        blank = workdir / "otadata_initial.bin"
+        if not blank.is_file():
+            workdir.mkdir(parents=True, exist_ok=True)
+            blank.write_bytes(b"\xff" * size)
+        self._esptool("write_flash", "--encrypt", hex(offset), str(blank),
+                      what="écriture chiffrée d'otadata vierge")
+
     def write_golden(self, image: Path) -> None:
         offset = self.cfg.partitions.nvs_creds[0]
         self._esptool("write_flash", hex(offset), str(image), what="écriture de l'image dorée")
@@ -120,3 +137,14 @@ def efuse_changes(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
         if before.get(name) != after.get(name):
             out.append(f"{name}: {before.get(name)} -> {after.get(name)}")
     return out
+
+
+def flash_encryption_enabled(efuses: dict[str, dict]) -> bool:
+    """Chiffrement de flash actif : nombre impair de bits à 1 dans
+    SPI_BOOT_CRYPT_CNT (3 bits sur ESP32-S3 : activé, désactivé, réactivé)."""
+    field = efuses.get("SPI_BOOT_CRYPT_CNT")
+    if field is None or field.get("raw") is None:
+        raise FlashError("SPI_BOOT_CRYPT_CNT absent du relevé des eFuses")
+    raw = field["raw"]
+    value = raw if isinstance(raw, int) else int(str(raw), 0)
+    return bin(value).count("1") % 2 == 1

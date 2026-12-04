@@ -17,7 +17,7 @@ from zce_atb.bootstrap import station as docker_ctl
 from zce_atb.bootstrap.board import Board
 from zce_atb.bootstrap.config import BootstrapConfig, load_bootstrap
 from zce_atb.bootstrap.console import BoardConsole
-from zce_atb.bootstrap.flash import Flasher, build_golden, image_product
+from zce_atb.bootstrap.flash import Flasher, build_golden, flash_encryption_enabled, image_product
 from zce_atb.bootstrap.station import FactoryStation, MockControl, StationError
 from zce_atb.config import REPO_ROOT
 from zce_atb.report import _git_head
@@ -110,6 +110,14 @@ def bench(request, bootstrap_cfg: BootstrapConfig):
     log_dir = REPO_ROOT / "log"
     flasher = Flasher(cfg)
     mac = (cfg.mac or flasher.read_mac()).upper()
+    # La carte doit être dans l'état de chiffrement annoncé : sur une carte
+    # chiffrée, les lectures brutes de nvs_key changent de sens, et une carte
+    # « none » qui serait chiffrée fausserait tout le passage.
+    encrypted = flash_encryption_enabled(flasher.efuses())
+    if encrypted != (cfg.flash_encryption == "development"):
+        pytest.exit(f"carte {mac} : chiffrement de flash {'ACTIF' if encrypted else 'inactif'} "
+                    f"(SPI_BOOT_CRYPT_CNT), configuration bootstrap.flash_encryption="
+                    f"{cfg.flash_encryption}. Session abandonnée.", returncode=3)
     golden = build_golden(cfg, log_dir / f"{stamp}-bootstrap-golden")
     console = BoardConsole(cfg.port, cfg.baudrate, log_dir / f"{stamp}-bootstrap-{mac.replace(':', '')}.log")
     console.open()
@@ -132,7 +140,8 @@ def bench(request, bootstrap_cfg: BootstrapConfig):
     collector.meta.bench_commit = _git_head(REPO_ROOT)
     collector.meta.markers_expr = request.config.getoption("-m") or ""
     collector.meta.bench_name = (f"Matrice bootstrap ({cfg.stack}"
-                                 f"{', mock enrichi' if bench.matrix_mock else ''})")
+                                 f"{', mock enrichi' if bench.matrix_mock else ''}"
+                                 f"{', flash chiffré (Development)' if encrypted else ''})")
     yield bench
     try:
         bench.heal()

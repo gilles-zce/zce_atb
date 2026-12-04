@@ -67,6 +67,8 @@ class BootstrapConfig:
     bad_floor_ssid: str = "ZCE-ATB-NO-SUCH-AP"   # ligne 4b : SSID inexistant par défaut,
     bad_floor_password: str = "wrong-password-0"  # ou un second AP réel avec un mauvais mot de passe
     stack: str = "mock"                     # mock | authority : ce que l'on attend en P4
+    flash_encryption: str = "none"          # none | development : état de chiffrement de flash ATTENDU de
+                                            # la carte (vérifié par les eFuses en début de session)
     payload_image: Path | None = None       # image produit du modèle armé (lignes 1, 2, reprises de 7, 9, 9d)
     payload_secure: bool = False            # image compilée avec CONFIG_NVS_ENCRYPTION (donc chiffrement de
                                             # flash) : le produit ouvre nvs_creds scellée. False : il doit la
@@ -119,6 +121,9 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
         )
     except (KeyError, TypeError) as exc:
         raise StationConfigError(f"{path} : section bootstrap invalide ({exc})") from exc
+    if cfg.flash_encryption not in ("none", "development"):
+        raise StationConfigError(f"bootstrap.flash_encryption={cfg.flash_encryption!r} "
+                                 f"(attendu : none | development ; le mode Release ne se reflashe plus)")
     if cfg.stack not in ("mock", "authority"):
         raise StationConfigError(f"bootstrap.stack={cfg.stack!r} (attendu : mock | authority)")
     if not cfg.root_ca.is_file():

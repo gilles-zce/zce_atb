@@ -41,7 +41,8 @@ class Board:
         dorée écrite (ou non, ligne 10), puis reset. Renvoie le repère du
         premier boot. L'état serveur doit être prêt AVANT cet appel."""
         with self.console.released():
-            self.flasher.erase("nvs_creds", "nvs_key", "nvs", "otadata")
+            self.flasher.erase("nvs_creds", "nvs_key", "nvs")
+            self.flasher.reset_otadata(self.golden.parent)
             if golden:
                 self.flasher.write_golden(self.golden)
         return self.console.reset()

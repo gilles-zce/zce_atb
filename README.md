@@ -128,6 +128,17 @@ Vault, certificats step-ca) : une passe des lignes 1 et 2 en
 `stack: authority`. Sorties : console archivée dans
 `log/<stamp>-bootstrap-<MAC>.log`, rapport JSON et HTML de la passe.
 
+**Carte chiffrée (ordre A, phase 3)** : `flash_encryption: development` pour
+une carte sacrifiable dont le bootloader sécurisé a activé le chiffrement de
+flash en mode Development, bootstrap flashé chiffré (`esptool write_flash
+--encrypt`) avant la session. L'état est vérifié par `SPI_BOOT_CRYPT_CNT` en
+début de session (refus si la carte ne correspond pas). Différences : `otadata`
+est réécrite vierge et chiffrée au lieu d'être effacée ; la lecture brute de
+`nvs_key` doit montrer une page ni vierge ni lisible (comparaison au séquestre
+impossible) ; l'image dorée reste écrite en clair (`nvs_creds` n'est pas une
+partition chiffrée par le flash, elle l'est par le chiffrement NVS). Le mode
+Release ne se reflashe plus par le port série : hors harnais.
+
 `test_replay.py` rejoue hors carte les consoles relevées à la main : il
 vérifie les attentes du harnais sans banc.
 

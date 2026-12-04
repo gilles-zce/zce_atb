@@ -240,3 +240,28 @@ E (17:55:20.489) Storage: NVS key present but firmware built without NVS encrypt
 def test_replay_product_guard(tmp_path):
     board = _board(tmp_path, PRODUCT_CLEAR_REFUSED)
     assert "refusing to open nvs_factory" in board.expect_product_refuses_clear(0)
+
+
+def test_flash_encryption_state():
+    from zce_atb.bootstrap.flash import flash_encryption_enabled
+    state = lambda raw: flash_encryption_enabled({"SPI_BOOT_CRYPT_CNT": {"raw": raw}})  # noqa: E731
+    assert [state(r) for r in ("0x0", "0x1", "0x3", "0x7", 1)] == [False, True, False, True, True]
+
+
+@pytest.mark.parametrize("mode, expected", [
+    ("none", [("erase_region", "0x17000", "0x2000")]),
+    ("development", [("write_flash", "--encrypt", "0x17000")]),
+])
+def test_reset_otadata_by_encryption_mode(tmp_path, mode, expected):
+    from dataclasses import replace
+
+    from zce_atb.bootstrap.flash import Flasher
+    board = _board(tmp_path, "")
+    flasher = Flasher(replace(board.cfg, flash_encryption=mode))
+    calls = []
+    flasher._esptool = lambda *args, what: calls.append(args) or ""
+    flasher.reset_otadata(tmp_path / "work")
+    assert [c[:len(expected[0])] for c in calls] == expected
+    if mode == "development":
+        image = tmp_path / "work" / "otadata_initial.bin"
+        assert image.read_bytes() == b"\xff" * 0x2000 and calls[0][-1] == str(image)

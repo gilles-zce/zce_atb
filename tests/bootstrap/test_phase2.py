@@ -83,7 +83,13 @@ def test_row1_full_to_product(bench):
         key_page = flasher.read("nvs_key", work / "nvs_key.bin")
         creds = flasher.read("nvs_creds", work / "nvs_creds.bin")
         efuses_after = flasher.efuses()
-    assert key_page[:64] == _mock_key(claim.uuid), "nvs_key ne porte pas la clé séquestrée de l'uuid"
+    if bench.cfg.flash_encryption == "development":
+        # nvs_key est chiffrée par le flash : la lecture brute ne doit montrer
+        # ni une page vierge ni la clé en clair (comparaison impossible).
+        assert key_page.count(0xFF) != len(key_page), "nvs_key vierge après P5"
+        assert _mock_key(claim.uuid) not in key_page, "clé NVS lisible en clair sur une carte chiffrée"
+    else:
+        assert key_page[:64] == _mock_key(claim.uuid), "nvs_key ne porte pas la clé séquestrée de l'uuid"
     assert b"provision" not in creds and b"BEGIN CERTIFICATE" not in creds, "nvs_creds lisible en clair"
     changed = efuse_changes(efuses_before, efuses_after)
     assert not changed, "eFuses modifiés pendant le provisioning :\n" + "\n".join(changed)

@@ -81,13 +81,28 @@ def dut(station: StationConfig):
     d.close()
 
 
+#: Marqueurs des sessions qui n'utilisent pas la prise du tronc commun.
+NO_DUT_MARKERS = {"bootstrap"}
+
+
 @pytest.fixture(scope="session", autouse=True)
-def bench_ready(request, station: StationConfig, dut: Dut, harness: BenchHarness) -> None:
+def bench_ready(request) -> None:
     """Porte d'entrée de la session : la prise doit être en ligne (télémétrie
     reçue, connectée au serveur de commandes) et joignable en BLE AVANT le
     premier test — sinon on le dit une fois, clairement, au lieu d'empiler
     des erreurs test après test (vu le 2026-11-24 : prise hors ligne au
-    démarrage, 9 erreurs en cascade)."""
+    démarrage, 9 erreurs en cascade).
+
+    Une session dont tous les tests portent un marqueur de NO_DUT_MARKERS
+    (matrice du bootstrap : une carte de développement, pas la prise) ne
+    l'ouvre pas : la prise, le harnais et la CLI BLE ne sont alors pas
+    demandés."""
+    items = request.session.items
+    if items and all(any(item.get_closest_marker(m) for m in NO_DUT_MARKERS) for item in items):
+        return
+    station: StationConfig = request.getfixturevalue("station")
+    dut: Dut = request.getfixturevalue("dut")
+    harness: BenchHarness = request.getfixturevalue("harness")
     from zce_atb.harness import HarnessTimeout
     from zce_atb.probes import wait_online
 

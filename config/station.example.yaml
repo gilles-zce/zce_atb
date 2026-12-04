@@ -75,3 +75,61 @@ report:
   tester: null                # null = utilisateur du poste
   bench_name: Banc de test ZCE
   copy_to_docs: false         # true = copie aussi docs/functional_smoke_test_plan_<EM|GE|GO>_<AAAAMMJJ>.xlsx
+
+# Matrice du firmware bootstrap (firmware_bootstrap/docs/test_matrix_v2.md), marqueur
+# `bootstrap` : carte de développement sur son port série + pile prod-proxy de
+# secure_firmware_delivery. Section indépendante de `dut:` ; absente = tests sautés.
+# Lancement : poetry run pytest -m bootstrap
+bootstrap:
+  port: COM7                          # port série de la carte (pont USB-UART, reset par RTS)
+  prod_url: http://192.168.1.39:8000  # proxy, zone appareils : adresse LAN Windows du poste
+  gateway_url: null                   # null = https://<hôte de prod_url>:9443
+  root_ca: C:/workspace/secure_firmware_delivery/prod-proxy/test-pki/root_ca.crt
+  mgmt_url: http://127.0.0.1:8080     # API de gestion (lié en local)
+  flash_encryption: none              # none | development : état ATTENDU de la carte, vérifié
+                                      # (SPI_BOOT_CRYPT_CNT) ; development = carte sacrifiable dont le
+                                      # bootloader sécurisé a activé le chiffrement (ordre A), bootstrap
+                                      # flashé chiffré (esptool --encrypt) avant la session
+  stack: mock                         # mock | authority. Mock simple : arrêt attendu en P4 ;
+                                      # mock enrichi (mock_matrix.py, détecté) : phase 2 jouable
+  payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
+                                      # image produit du modèle armé (lignes 1, 2, reprises 7/9/9d) ;
+                                      # ZCE_PLUG main >= 351e9a6 (ouverture de nvs_creds scellée)
+  payload_secure: false               # true = image avec CONFIG_NVS_ENCRYPTION (exige le chiffrement
+                                      # de flash : phase 3) ; false = le produit doit refuser
+                                      # d'ouvrir nvs_creds en clair (garde-fou storage.c)
+  wrong_image: C:/workspace/firmware_bootstrap/build/firmware_bootstrap.bin
+                                      # image valide d'un autre produit : ligne 9 (garde produit)
+  model: WE                           # modèle armé ; la release servie en dépend (phase 2)
+  arm_count: 5
+  floor_ssid: Alacrite                # Wi-Fi atelier rétabli après chaque test
+  floor_password: null                # JAMAIS dans un fichier versionné : station.yaml local,
+                                      # ou variable d'environnement ZCE_ATB_FLOOR_PSK
+  bad_floor_ssid: ZCE-ATB-NO-SUCH-AP  # ligne 4b : SSID inexistant, ou un second AP réel
+  bad_floor_password: wrong-password-0
+  mac: null                           # null = lue par esptool en début de session
+  expected_fw: "2.1.0"                # vérifié sur BOOT|OK ; null = non vérifié
+  chip: esp32s3
+  partitions:                         # table 16 Mo (N16R8) ; N8R2 : nvs_key [0x7E0000, 0x1000]
+    nvs_creds: [0x814000, 0x6000]
+    nvs_key: [0x800000, 0x1000]
+    nvs: [0x11000, 0x6000]
+    otadata: [0x17000, 0x2000]        # effacée à chaque remise à zéro : retour sur le bootstrap
+    ota_1: [0x410000, 0x1000]         # début de la cible du payload (contrôle d'effacement)
+  containers:
+    factory_app: zce-factory-app
+    proxy: zce-proxy
+    mock: zce-mock-upstream
+  timeouts:
+    boot_s: 20
+    claim_s: 30
+    stage_s: 60                       # SNTP compris (jusqu'à 15 s quand pool.ntp.org ne répond pas)
+    unreachable_s: 150                # ligne 4c : 5 x (15 s + 5 s)
+    floor_wifi_s: 60
+    payload_s: 180                    # téléchargement et installation de l'image produit
+    identity_s: 120                   # ligne 7 : 5 tentatives /identity/issue
+    product_boot_s: 30
+    product_check_s: 120              # produit : Wi-Fi + SNTP -> « Identity valid for N more days »
+    ott_ttl_s: 20                     # ligne 6 : TTL imposé au mock (carte tenue en reset 25 s)
+  payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
+  wrong_image: C:/workspace/firmware_bootstrap/build/firmware_bootstrap.bin

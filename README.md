@@ -60,6 +60,7 @@ src/zce_atb/
   preflight.py   # contrôles d'avant-session (port 1883, *IDN? phase 2)
   report.py      # phase 4 : résultats -> JSON, HTML, fiche xlsx remplie (statuts par cas du plan)
   drivers/       # actionneurs du banc (wifi_ap) ; pilotes ASR-2100 / NPA701 dans ../zce_instruments
+  bootstrap/     # matrice du firmware bootstrap : console série + reset, esptool, factory-app, Docker
 tests/
   conftest.py            # fixtures station / dut / harness / fresh_boot
   oracles.py     # flags relais de la télémétrie, codes du topic errors, journal
@@ -73,6 +74,10 @@ tests/
     test_backend.py      # §8 set_backend : migration A→B et retour, rejet tout-ou-rien
     test_persistence.py  # §6 coupure secteur par l'ASR : BOOT 01, journal conservé, retour nominal
     test_voltage.py      # §9 EM : suivi de tension vs NPA, déclenchements par seuils Tuya DP18 (ASR)
+  bootstrap/
+    test_phase1.py       # matrice bootstrap, lignes 1 (jusqu'à P3), 3, 4, 4b, 4c, 5, 10
+    test_phase2.py       # lignes 1 complète, 2, 6, 6b, 7, 8, 9, 9b, 9c, 9d, 11 (mock enrichi)
+    test_replay.py       # rejeu hors carte des consoles de la phase 1 manuelle
   drivers/wifi_ap.py   # AP pilotable : hostapd sur le SBC par SSH (§5.4) ; scripts/sbc/ pour le Pi
 ```
 
@@ -88,6 +93,54 @@ tests/
   relie chaque test aux cas de la fiche (un cas est OK si tous ses tests
   passent, NOK dès qu'un échoue, N/A si tous sont sautés, « Non testé »
   s'il n'a pas de test — CNX-09 OTA reste manuel).
+
+## Matrice du firmware bootstrap
+
+`poetry run pytest -m bootstrap` joue les lignes de
+`firmware_bootstrap/docs/test_matrix_v2.md` sur une carte de développement
+(port série du pont USB-UART) contre la pile `prod-proxy` de
+`secure_firmware_delivery`, démarrée selon `validation_v2.md` (phase 1,
+point 1). Section `bootstrap:` de la configuration de poste (voir
+`station.example.yaml`) ; le mot de passe du Wi-Fi atelier reste local
+(`station.yaml` non versionné ou `ZCE_ATB_FLOOR_PSK`).
+
+Chaque test prépare l'état serveur **avant** de remettre la carte à zéro
+(effacements et image dorée écrits sans reset, puis reset par RTS), lit la
+console jusqu'aux marqueurs `ZCE_PROV` attendus, puis joue la reprise.
+Deux manipulations passent par la base SQLite de la factory-app, sur un
+banc de test seulement : oublier l'affectation de la MAC de la carte (une
+MAC connue est servie en rejeu idempotent, même fenêtre fermée) et retirer
+les uuid du pool (ligne 4, avec le mock arrêté). Après chaque test, les
+conteneurs arrêtés sont relancés et le Wi-Fi atelier rétabli.
+
+Contre le mock simple, le déroulé nominal s'arrête en
+`P4|FAIL|cause=RELAY_CONNECT` (certificat client fixe) : c'est l'arrêt
+attendu, et `test_phase2.py` est sauté. Le **mock enrichi**
+(`secure_firmware_delivery`, branche `feat/mock-matrix-faults`,
+`mock-upstream/mock_matrix.py`) est détecté en début de session : il signe la
+CSR, répond l'uuid du claim, émet l'identité de production, sert les images
+`payload_image` (produit du modèle armé) et `wrong_image` (ligne 9) copiées
+par `docker cp`, et ses défauts injectables (`/mock/faults`, par `docker
+exec`) produisent les lignes 6 à 11. La ligne 1 complète va jusqu'au boot du
+firmware produit ; chaque remise à zéro efface aussi `otadata`, la carte
+repart donc sur le bootstrap. Reste propre à une vraie autorité (séquestre
+Vault, certificats step-ca) : une passe des lignes 1 et 2 en
+`stack: authority`. Sorties : console archivée dans
+`log/<stamp>-bootstrap-<MAC>.log`, rapport JSON et HTML de la passe.
+
+**Carte chiffrée (ordre A, phase 3)** : `flash_encryption: development` pour
+une carte sacrifiable dont le bootloader sécurisé a activé le chiffrement de
+flash en mode Development, bootstrap flashé chiffré (`esptool write_flash
+--encrypt`) avant la session. L'état est vérifié par `SPI_BOOT_CRYPT_CNT` en
+début de session (refus si la carte ne correspond pas). Différences : `otadata`
+est réécrite vierge et chiffrée au lieu d'être effacée ; la lecture brute de
+`nvs_key` doit montrer une page ni vierge ni lisible (comparaison au séquestre
+impossible) ; l'image dorée reste écrite en clair (`nvs_creds` n'est pas une
+partition chiffrée par le flash, elle l'est par le chiffrement NVS). Le mode
+Release ne se reflashe plus par le port série : hors harnais.
+
+`test_replay.py` rejoue hors carte les consoles relevées à la main : il
+vérifie les attentes du harnais sans banc.
 
 ## État (phase 1) et suite
 

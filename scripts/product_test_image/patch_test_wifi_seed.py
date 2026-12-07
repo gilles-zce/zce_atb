@@ -1,4 +1,4 @@
-"""TEST-ONLY patch for the renewal test image (never committed).
+"""TEST-ONLY patch for the renewal test image (never committed); see README.md.
 
 If no customer network is stored, seed one from the floor Wi-Fi the bootstrap
 claim wrote in provision/wifi_ssid|wifi_pass, so the product reaches the

@@ -132,9 +132,9 @@ class BoardConsole:
         assert self._ser is not None, "console fermée"
         mark = self.mark()
         self._ser.dtr = False
-        self._ser.rts = True
+        self._set_rts(True)
         time.sleep(0.1)
-        self._ser.rts = False
+        self._set_rts(False)
         return mark
 
     def hold_reset(self, seconds: float) -> int:
@@ -142,11 +142,20 @@ class BoardConsole:
         d'une carte éteinte ; renvoie le repère du boot qui suit."""
         assert self._ser is not None, "console fermée"
         self._ser.dtr = False
-        self._ser.rts = True
+        self._set_rts(True)
         time.sleep(seconds)
         mark = self.mark()
-        self._ser.rts = False
+        self._set_rts(False)
         return mark
+
+    def _set_rts(self, level: bool) -> None:
+        """Change RTS (EN) et réécrit DTR : sous Windows, usbser.sys (adaptateurs
+        USB CDC comme l'ESP-Prog-2) n'envoie l'état des lignes qu'à l'écriture de
+        DTR. Sans cela, un changement de RTS seul ne quitte pas le PC et la
+        carte reste dans son état précédent (constaté le 2026-12-07 avec
+        production_bench). Sans effet sur les ponts FTDI/CP210x."""
+        self._ser.rts = level
+        self._ser.dtr = self._ser.dtr
 
     # -- lecture ----------------------------------------------------------------
 

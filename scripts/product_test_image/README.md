@@ -34,7 +34,27 @@ copy <zce_atb>\scripts\product_test_image\sdkconfig.nvs_test .
 idf.py -B build_s2 "-DSDKCONFIG=build_s2/sdkconfig" "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.release;sdkconfig.n16r8;sdkconfig.mqtt;sdkconfig.nvs_test" build
 ```
 
-Compilée le 2026-12-07 (sans avertissement) ; pas encore jouée sur carte.
+Compilée le 2026-12-07 ; jouée sur carte le même jour (S2 PASS). Le profil release n'écrit
+aucun journal sur le port série : le produit démarre, mais on ne voit rien.
+
+### Variante avec journaux (essai S3)
+
+Pour lire la console du produit (ouverture des partitions chiffrées, `Product UUID`,
+`Identity valid for … more days` une fois l'unité sur le Wi-Fi), prendre le profil debug
+**et** `sdkconfig.debug_nocli`, placé en dernier :
+
+```powershell
+copy <zce_atb>\scripts\product_test_image\sdkconfig.nvs_test .
+copy <zce_atb>\scripts\product_test_image\sdkconfig.debug_nocli .
+idf.py -B build_s3 "-DSDKCONFIG=build_s3/sdkconfig" "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.debug;sdkconfig.n16r8;sdkconfig.mqtt;sdkconfig.nvs_test;sdkconfig.debug_nocli" build
+```
+
+Sans `sdkconfig.debug_nocli`, `sdkconfig.debug` active `CONFIG_DEBUG_WITH_CLI` : une console
+`zce-cli` reste annoncée en mode application, le contrôle de scellement de production_bench
+sort en ZCE-E705 et l'appairage Wi-Fi est impossible (constaté le 2026-12-08). Supprimer
+`build_s3/sdkconfig` avant de reconstruire avec une autre liste de fragments.
+
+Jouée sur carte le 2026-12-08 (S3 PASS, identité lue : 364 jours).
 
 ## Test de renouvellement d'identité
 

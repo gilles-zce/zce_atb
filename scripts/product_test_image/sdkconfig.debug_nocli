@@ -1,0 +1,6 @@
+# Image produit de TEST avec journaux (profil debug) mais sans la console BLE
+# de développement : sdkconfig.debug active CONFIG_DEBUG_WITH_CLI, qui garde
+# une console zce-cli en mode application. Le contrôle de scellement de
+# production_bench la prend pour un scellement raté (ZCE-E705, essai S3 du
+# 2026-12-08), et elle interdit l'appairage Wi-Fi. À placer APRÈS sdkconfig.debug.
+CONFIG_DEBUG_WITH_CLI=n

@@ -63,9 +63,13 @@ class Flasher:
         raise FlashError(f"MAC introuvable dans la sortie d'esptool :\n{out}")
 
     def erase(self, *names: str) -> None:
+        # Carte chiffrée (mode Development) : esptool refuse d'effacer tant que
+        # --force n'est pas donné (garde-fou contre l'effacement du bootloader).
+        # Les régions effacées ici sont des partitions de données du banc.
+        force = ("--force",) if self.cfg.flash_encryption == "development" else ()
         for name in names:
             offset, size = getattr(self.cfg.partitions, name)
-            self._esptool("erase_region", hex(offset), hex(size), what=f"effacement de {name}")
+            self._esptool("erase_region", *force, hex(offset), hex(size), what=f"effacement de {name}")
 
     def reset_otadata(self, workdir: Path) -> None:
         """La carte repart sur ota_0 (bootstrap). Sans chiffrement de flash, un

@@ -99,7 +99,10 @@ class BoardConsole:
         buf = b""
         while not self._stop.is_set():
             try:
-                chunk = self._ser.read(512)
+                # Ce qui est déjà reçu, sinon un octet (bloquant, timeout 0,2 s) :
+                # read(512) retenait une ligne jusqu'à 200 ms, plus que la fenêtre
+                # de scellement visée par la ligne 9c (~130 ms).
+                chunk = self._ser.read(self._ser.in_waiting or 1)
             except serial.SerialException:
                 break
             if not chunk:

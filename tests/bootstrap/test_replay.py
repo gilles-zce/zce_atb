@@ -221,6 +221,32 @@ def test_replay_product_failure_is_reported(tmp_path):
         board.expect_product_identity(0)
 
 
+PRODUCT_PRODUCTION_MODE = """I (1324) app_init: Project name:     ZCE_PLUG_mqtt_n16r8
+I (09:33:04.815) nvs: NVS partition "nvs" is encrypted.
+I (09:33:04.839) Storage: NVS initialized successfully.
+W (09:33:04.940) Storage: Key 'factory_info_t' not found.
+W (09:33:09.054) MAIN_APP: Production mode: factory console, no network (cal_stamp empty)
+"""
+
+
+def test_replay_product_in_production_mode(tmp_path):
+    """Phase 3 du 2026-12-09 (carte chiffrée, autorité du LAN) : le produit
+    sécurisé d'une carte neuve reste en mode production, sans contrôle d'identité."""
+    board = _board(tmp_path, PRODUCT_PRODUCTION_MODE)
+    assert board.observe_product(0).startswith("image sécurisée, unité non scellée")
+
+
+def test_replay_product_identity_is_observed(tmp_path):
+    board = _board(tmp_path, PRODUCT_OK)
+    assert board.observe_product(0).startswith("image sécurisée : 364 jours")
+
+
+def test_replay_production_mode_with_a_storage_failure(tmp_path):
+    board = _board(tmp_path, PRODUCT_LOCKED_OUT + PRODUCT_PRODUCTION_MODE.splitlines(keepends=True)[-1])
+    with pytest.raises(AssertionError, match="Critical NVS partition"):
+        board.observe_product(0)
+
+
 def test_efuse_changes():
     from zce_atb.bootstrap.flash import efuse_changes
     before = {"SPI_BOOT_CRYPT_CNT": {"raw": "0x0", "readable": True, "writeable": True},

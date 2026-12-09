@@ -76,8 +76,10 @@ def test_row1_full_to_product(bench):
     if not bench.matrix_mock:
         product_check = bench.board.observe_product(product_boot)
     elif bench.cfg.payload_secure:
-        days = bench.board.expect_product_identity(product_boot)
-        product_check = f"identité valable {days} jours selon le produit"
+        # Identité lue (unité déjà scellée et appairée) ou mode production (cas
+        # d'une carte neuve) ; le refus du garde-fou serait une image non sécurisée.
+        product_check = bench.board.observe_product(product_boot)
+        assert product_check.startswith("image sécurisée"), product_check
     else:
         bench.board.expect_product_refuses_clear(product_boot)
         product_check = "image produit non chiffrée : garde-fou du produit vérifié (refus en clair)"
@@ -270,8 +272,10 @@ def test_row9b_pre_v2_key_document(bench):
 def test_row9c_power_loss_during_seal(bench):
     """Reset entre la pose de la clé et P5|OK : au reboot, le scellement se
     termine (depuis la sauvegarde, ou directement), sans second claim ni
-    second enrôlement."""
-    bench.require_matrix_mock()
+    second enrôlement. Jouable contre l'autorité (aucune faute injectée) : le
+    décompte des enrôlements est alors dans ses journaux, pas ici."""
+    if bench.cfg.stack == "mock":
+        bench.require_matrix_mock()
     mark, since = _armed_fresh(bench)
     claim = _until_p3(bench, mark)
     bench.console.wait_text(r"NVS key laid down in nvs_key", bench.board.t.stage_s, mark)
@@ -279,17 +283,21 @@ def test_row9c_power_loss_during_seal(bench):
     sealed_before = any(ln.marker is not None and ln.marker.step == "P5" and ln.marker.event == "OK"
                         for ln in bench.console.lines(mark)[: cut - mark])
     if sealed_before:
-        pytest.xfail("le scellement a fini avant le reset (fenêtre ~1 s) : rejouer")
+        pytest.xfail("le scellement a fini avant le reset (fenêtre ~130 ms) : rejouer")
 
     bench.board.expect_boot(cut, serial=claim.serial)
-    path = bench.console.wait_text(
-        r"interrupted seal of nvs_creds - resuming from backup|NVS key present but nvs_creds still clear",
-        bench.board.t.boot_s, cut)
+    resume = r"interrupted seal of nvs_creds - resuming from backup|NVS key present but nvs_creds still clear"
+    path = bench.console.wait_text(resume + r"|nvs_creds open \(encrypted", bench.board.t.boot_s, cut)
+    if not re.search(resume, path.text):
+        # P5|OK n'était pas encore lu au moment du reset, mais le scellement
+        # avait fini (~130 ms après la pose de la clé sur carte chiffrée).
+        pytest.xfail("le scellement a fini avant le reset : nvs_creds déjà scellée au reboot, rejouer")
     bench.console.wait_text(r"nvs_creds open \(encrypted", bench.board.t.boot_s, cut)
     bench.board.expect_stage_b_skipped(cut)
     bench.board.expect_identity(cut)
     assert len(bench.station.claim_requests(since)) == 1
-    assert len(bench.mock.log_lines(since, "enrolled ")) == 1
+    if bench.matrix_mock:
+        assert len(bench.mock.log_lines(since, "enrolled ")) == 1
     print(f"reprise observée : {path.text.split(': ', 1)[-1]}")
 
 

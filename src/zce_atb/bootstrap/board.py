@@ -215,6 +215,25 @@ class Board:
         assert 360 <= days <= 366, f"identité valable {days} jours, ~365 attendus"
         return days
 
+    #: Produit non scellé (factory_info sans cal_stamp, ZCE_PLUG >= 96e104b) : console
+    #: usine, pas de réseau, donc pas de contrôle d'identité (main.c).
+    PRODUCTION_MODE = "Production mode: factory console"
+
+    def expect_product_production_mode(self, since: int) -> str:
+        """Image sécurisée sur une unité non scellée : le produit ouvre ses NVS
+        chiffrées (il lit factory_info pour constater l'absence de cal_stamp) et
+        reste en mode production, sans réseau. Le contrôle d'identité (« Identity
+        valid for N more days ») demande le scellement par la console usine
+        (nvs_write_calib, calib_done) puis l'appairage Wi-Fi : hors de portée du
+        harnais (phase 3 du 2026-12-09, faite à la main). Toute erreur du produit
+        sur ce que le bootstrap a laissé échoue."""
+        self.console.wait_text(re.escape(self.PRODUCTION_MODE), self.t.product_check_s, since)
+        bad = [ln.text for ln in self.console.lines(since)
+               if any(f in ln.text for f in self.PRODUCT_FAILURES)]
+        assert not bad, f"erreurs du firmware produit : {bad}"
+        return ("image sécurisée, unité non scellée : mode production, NVS chiffrées ouvertes sans "
+                "erreur ; identité à contrôler après scellement (calib_done) et appairage")
+
     def observe_product(self, since: int) -> str:
         """Contre l'autorité réelle : l'image produit servie n'est pas la nôtre,
         on ne sait pas d'avance si elle est sécurisée. On relève ce qu'elle fait
@@ -222,8 +241,9 @@ class Board:
         du garde-fou (image non chiffrée). Toute autre erreur produit échoue."""
         failures = "|".join(re.escape(f) for f in self.PRODUCT_FAILURES)
         try:
-            line = self.console.wait_text(rf"Identity valid for (\d+) more days|{failures}",
-                                          self.t.product_check_s, since)
+            line = self.console.wait_text(
+                rf"Identity valid for (\d+) more days|{re.escape(self.PRODUCTION_MODE)}|{failures}",
+                self.t.product_check_s, since)
         except ConsoleTimeout:
             if not any("app_init: Project name" in ln.text for ln in self.console.lines(since)):
                 return ("console produit muette sur UART0 (release sur USB Serial/JTAG) : "
@@ -233,6 +253,8 @@ class Board:
             return f"image sécurisée : {self.expect_product_identity(since)} jours d'identité selon le produit"
         if "NVS key present but firmware built without NVS encryption" in line.text:
             return "image non chiffrée : garde-fou du produit vérifié (refus en clair)"
+        if self.PRODUCTION_MODE in line.text:
+            return self.expect_product_production_mode(since)
         raise AssertionError(f"firmware produit en échec sur ce que le bootstrap a laissé : {line.text}")
 
     #: Échecs du renouvellement côté produit (cert_renewal.c).

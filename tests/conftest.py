@@ -82,7 +82,7 @@ def dut(station: StationConfig):
 
 
 #: Marqueurs des sessions qui n'utilisent pas la prise du tronc commun.
-NO_DUT_MARKERS = {"bootstrap"}
+NO_DUT_MARKERS = {"bootstrap", "first_boot"}
 
 
 @pytest.fixture(scope="session", autouse=True)

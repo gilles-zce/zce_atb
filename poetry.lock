@@ -759,13 +759,13 @@ test = ["pytest"]
 
 [[package]]
 name = "esptool"
-version = "5.6.0"
+version = "5.7.0"
 description = "A serial utility for flashing, provisioning, and interacting with Espressif SoCs."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "esptool-5.6.0.tar.gz", hash = "sha256:86c7249e9cc3a824e032ede9ba20abad057a2c49e231418cc4f02b177bb36f42"},
+    {file = "esptool-5.7.0.tar.gz", hash = "sha256:cc5e66bfa7e0e01ac814c12618abf56e2d793d92827820f65755c6c128034da5"},
 ]
 
 [package.dependencies]
@@ -779,7 +779,7 @@ reedsolo = ">=1.5.3,<1.8"
 rich_click = "<2"
 
 [package.extras]
-dev = ["coverage (>=6.0,<7.0)", "czespressif", "pre-commit", "pyelftools", "pytest", "pytest-rerunfailures", "requests"]
+dev = ["coverage (>=6.0,<7.0)", "czespressif", "pre-commit", "pyelftools", "pytest", "pytest-rerunfailures (>=16.7)", "requests"]
 docs = ["esp-docs (>=2.1.4,<3)", "sphinx-tabs"]
 hsm = ["python-pkcs11"]
 
@@ -2068,4 +2068,4 @@ url = "../zce_instruments"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.14"
-content-hash = "b0c8cd79b7286fdb27bf32cb70a62bfce07eb9e6b7e7c2e295dd76b1e5464cb2"
+content-hash = "1a2cd4e3a09841ce3576c9023fc2156501f9df0846280b9d4fc9e1a1b1b1a2dd"

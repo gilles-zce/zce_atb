@@ -16,6 +16,8 @@ zce-instruments = { path = "../zce_instruments", develop = true }
 production-bench = { path = "../production_bench", develop = true }
 em-mqtt = { path = "../test_env/em_mqtt", develop = true }
 openpyxl = "^3.1"
+# 5.6 perd la session sur une puce à flash vide (carte de dev CH343, vu le 2026-12-11) ; 5.7 corrige.
+esptool = "^5.7"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
@@ -39,6 +41,7 @@ markers = [
     "wifi: nécessite l'AP pilotable (hostapd sur le SBC, §5.4)",
     "plan(*cases): cas du plan de smoke test couverts (ex. CNX-10), pour la fiche d'exécution",
     "bootstrap: matrice du firmware bootstrap (test_matrix_v2.md) sur carte de dev + prod-proxy",
+    "first_boot: premier démarrage du bootloader sécurisé sur puce vierge (IRRÉVERSIBLE, une carte par passage)",
     "matrix(*rows): lignes de test_matrix_v2.md couvertes (ex. 4c)",
 ]
 

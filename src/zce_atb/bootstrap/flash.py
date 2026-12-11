@@ -92,6 +92,21 @@ class Flasher:
         offset = self.cfg.partitions.nvs_creds[0]
         self._esptool("write_flash", hex(offset), str(image), what="écriture de l'image dorée")
 
+    def write_blank_chip(self, images, golden: Path) -> None:
+        """Puce vierge, ordre du lot : effacement complet, puis bootloader
+        sécurisé, table de partitions et bootstrap écrits EN CLAIR, et image
+        dorée dans nvs_creds. Les en-têtes d'image sont laissés tels que
+        compilés. otadata reste vierge : le bootloader démarre ota_0."""
+        self._esptool("erase_flash", what="effacement complet de la puce")
+        self._esptool("write_flash", "--flash_mode", "keep", "--flash_freq", "keep",
+                      "--flash_size", "keep",
+                      "0x0", str(images.bootloader),
+                      "0x10000", str(images.partition_table),
+                      "0x20000", str(images.bootstrap),
+                      hex(self.cfg.partitions.nvs_creds[0]), str(golden),
+                      what="écriture en clair du bootloader sécurisé, de la table, du bootstrap "
+                           "et de l'image dorée")
+
     def efuses(self) -> dict[str, dict]:
         """Relevé ``espefuse summary`` (JSON) : nom -> valeur brute et protections.
         Sert à prouver que le bootstrap n'écrit aucun eFuse (Change 10, §2.4)."""

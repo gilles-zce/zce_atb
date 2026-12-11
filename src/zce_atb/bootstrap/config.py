@@ -29,6 +29,25 @@ class Partitions:
 
 
 @dataclass(frozen=True)
+class FirstBootImages:
+    """Images écrites EN CLAIR sur une puce vierge pour le premier démarrage du
+    bootloader sécurisé (ordre A : bootloader et table du produit, bootstrap en
+    ota_0). Le bootloader chiffre le tout en place et grave les eFuses :
+    irréversible, une seule fois par carte (tests/bootstrap/test_first_boot.py)."""
+    bootloader: Path
+    partition_table: Path
+    bootstrap: Path
+    # Répétition : carte dont un premier démarrage a déjà gravé la clé et les
+    # eFuses de sécurité sans aller au bout (SPI_BOOT_CRYPT_CNT à zéro, flash
+    # effacée). Le bootloader réutilise la clé ; seul le compteur est gravé.
+    preloaded_key: bool = False
+    # Bundle NON sécurisé du banc (bootloader.bin, partition-table.bin,
+    # firmware_bootstrap.bin) : sert au contrôle d'alimentation, radio allumée,
+    # AVANT l'étape irréversible. Obligatoire sur puce vierge.
+    power_check_bundle: Path | None = None
+
+
+@dataclass(frozen=True)
 class Containers:
     factory_app: str = "zce-factory-app"
     proxy: str = "zce-proxy"
@@ -76,6 +95,7 @@ class BootstrapConfig:
     wrong_image: Path | None = None         # image valide d'un AUTRE produit (ligne 9), ex. firmware_bootstrap.bin
     renewal_image: Path | None = None       # image produit de TEST : NVS chiffrée, chiffrement de flash
                                             # configuré, contrôle au démarrage coupé ; renouvellement réel
+    first_boot: FirstBootImages | None = None  # None : test de premier démarrage sauté
     partitions: Partitions = field(default_factory=Partitions)
     containers: Containers = field(default_factory=Containers)
     timeouts: BootstrapTimeouts = field(default_factory=BootstrapTimeouts)
@@ -113,8 +133,16 @@ def load_bootstrap(path: str | Path | None = None) -> BootstrapConfig | None:
         for key in ("payload_image", "wrong_image", "renewal_image"):
             if raw.get(key):
                 raw[key] = Path(raw[key])
+        first = raw.pop("first_boot", None)
+        first_boot = None
+        if first:
+            first = dict(first)
+            preloaded = bool(first.pop("preloaded_key", False))
+            first_boot = FirstBootImages(**{k: Path(v) for k, v in first.items()},
+                                         preloaded_key=preloaded)
         cfg = BootstrapConfig(
             floor_password=password,
+            first_boot=first_boot,
             root_ca=Path(raw.pop("root_ca")),
             partitions=partitions,
             containers=Containers(**(raw.pop("containers", None) or {})),

@@ -90,6 +90,16 @@ bootstrap:
                                       # (SPI_BOOT_CRYPT_CNT) ; development = carte sacrifiable dont le
                                       # bootloader sécurisé a activé le chiffrement (ordre A), bootstrap
                                       # flashé chiffré (esptool --encrypt) avant la session
+  # Premier démarrage du bootloader sécurisé sur puce VIERGE (pytest -m first_boot,
+  # IRRÉVERSIBLE, une carte par passage ; exige flash_encryption: none). Images
+  # écrites en clair, ordre A : bootloader et table du produit, bootstrap en ota_0.
+  # first_boot:
+  #   bootloader: C:/chemin/build_p3dev/bootloader/bootloader.bin
+  #   partition_table: C:/chemin/build_p3dev/partition_table/partition-table.bin
+  #   bootstrap: C:/chemin/firmware_bootstrap/p3/build/firmware_bootstrap.bin
+  #   power_check_bundle: C:/chemin/bundle_non_securise   # obligatoire sur puce vierge : contrôle
+  #                                                       # d'alimentation, radio allumée, avant l'irréversible
+  #   preloaded_key: false   # true = répétition sur une carte dont la clé est déjà gravée
   stack: mock                         # mock | authority. Mock simple : arrêt attendu en P4 ;
                                       # mock enrichi (mock_matrix.py, détecté) : phase 2 jouable
   payload_image: C:/workspace/zce_plug_workspace/ZCE_PLUG_MQTT/build_debug/ZCE_PLUG_mqtt_n16r8.bin
